@@ -4,8 +4,6 @@
 Adapters resolve ORM objects to these lightweight snapshots before calling.
 """
 
-from .shared_kernel import validate_firmware_range  # noqa: F401 (re-export)
-
 
 def detect_conflicts(
     existing: list[dict],
@@ -47,10 +45,3 @@ def authorize_upload(
         if is_new_package
         else "Insufficient permissions on this package"
     )
-
-
-def firmware_range_valid(min_build: int, max_build: int | None) -> bool:
-    """Non-raising variant for form-level checks."""
-    if max_build is not None and max_build < min_build:
-        return False
-    return True
