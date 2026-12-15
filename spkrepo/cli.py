@@ -3,7 +3,6 @@
 See the :doc:`cli` page for command usage.
 """
 
-import logging
 import os
 import shutil
 from datetime import datetime, timezone
@@ -272,247 +271,21 @@ def clean():
     click.echo("Done")
 
 
-def is_countable_download(record):
-    """Check whether a CDN log record represents a countable download.
-
-    Thin wrapper over :func:`spkrepo.domain.downloads.is_countable_download`
-    (used by :func:`ingest_logs`).
-    """
-    from .domain.downloads import is_countable_download as _pure
-
-    return _pure(record)
-
-
-def parse_download(record):
-    """Parse a CDN log record into its constituent parts.
-
-    Returns (url_path, arch_code, firmware_build, record_date,
-             target_firmware_build, target_noarch).
-
-    Adapter over :func:`spkrepo.domain.downloads.parse_download`; the
-    domain's ``today`` test-injection parameter is intentionally not
-    exposed here (production always falls back to ``date.today()``).
-    """
-    from .domain.downloads import parse_download as _pure
-
-    return _pure(record)
-
-
 @spkrepo.command("ingest_logs")
 @with_appcontext
 def ingest_logs():
     """Ingest download stats from Object Storage log files.
 
-    S3/DB adapter: pure counting/row-shaping lives in
-    :mod:`spkrepo.domain.downloads`.
+    Thin command adapter: wires the S3 log source and SQLAlchemy store to
+    :func:`spkrepo.application.ingest.ingest_download_logs`.
     """
-    import gzip
-    import json
-
-    import boto3
-    from botocore.exceptions import BotoCoreError, ClientError
-
-    from .domain.downloads import aggregate_parsed, build_upsert_rows, classify_source
-    from .models import Architecture, Build, DownloadStat
-
-    logger = logging.getLogger(__name__)
-
-    bucket = current_app.config["OBJECT_STORAGE_LOGS_BUCKET"]
-    prefix = current_app.config.get("OBJECT_STORAGE_LOGS_PREFIX", "logs/")
-
-    s3 = boto3.client(
-        "s3",
-        endpoint_url=current_app.config["OBJECT_STORAGE_LOGS_ENDPOINT"],
-        aws_access_key_id=current_app.config["OBJECT_STORAGE_LOGS_ACCESS_KEY"],
-        aws_secret_access_key=current_app.config["OBJECT_STORAGE_LOGS_SECRET_KEY"],
-        region_name=current_app.config["OBJECT_STORAGE_LOGS_REGION"],
-    )
-
-    try:
-        response = s3.list_objects_v2(Bucket=bucket, Prefix=prefix)
-    except (BotoCoreError, ClientError) as e:
-        logger.error("Failed to list objects in bucket: %s", e)
-        return
-
-    objects = response.get("Contents", [])
-    if not objects:
-        logger.info("No log files to process.")
-        return
-
-    logger.info("Processing %d log file(s).", len(objects))
-
-    # url_path -> (build_id, pkg_id) or None
-    build_cache = {}
-    arch_cache = {}  # arch_code -> architecture_id or None
-    parsed_rows: list[tuple] = []  # (agg_key, target_noarch, source) for domain
-    build_ids = {}  # agg_key -> build_id or None
-    processed_keys = []
-
-    manual_downloads = 0
-    skipped_no_build = 0
-
-    for obj in objects:
-        key = obj["Key"]
-        try:
-            body = s3.get_object(Bucket=bucket, Key=key)["Body"]
-            lines = gzip.open(body, "rt") if key.endswith(".gz") else body.iter_lines()
-
-            for raw_line in lines:
-                if isinstance(raw_line, bytes):
-                    raw_line = raw_line.decode("utf-8")
-                raw_line = raw_line.strip()
-                if not raw_line:
-                    continue
-                try:
-                    record = json.loads(raw_line)
-                except json.JSONDecodeError:
-                    continue
-                if not is_countable_download(record):
-                    continue
-                (
-                    url_path,
-                    arch_code,
-                    firmware_build,
-                    record_date,
-                    target_firmware_build,
-                    target_noarch,
-                ) = parse_download(record)
-
-                if url_path not in build_cache:
-                    build = (
-                        db.session.execute(
-                            db.select(Build).filter(Build.path == url_path)
-                        )
-                        .scalars()
-                        .first()
-                    )
-                    if build:
-                        build_cache[url_path] = (build.id, build.version.package_id)
-                    else:
-                        build_cache[url_path] = None
-
-                cached = build_cache[url_path]
-                if cached is None:
-                    skipped_no_build += 1
-                    continue
-                build_id, package_id = cached
-
-                if arch_code is not None:
-                    if arch_code not in arch_cache:
-                        arch = Architecture.find(arch_code, syno=True)
-                        arch_cache[arch_code] = arch.id if arch else None
-                    architecture_id = arch_cache[arch_code]
-                else:
-                    architecture_id = None
-
-                download_source = classify_source(arch_code, firmware_build)
-                if download_source == "manual":
-                    # Manual (out-of-catalog) downloads carry no trustworthy
-                    # device context: null the dimensions so they aggregate
-                    # separately instead of polluting catalog stats.
-                    arch_code = None
-                    firmware_build = None
-                    manual_downloads += 1
-
-                agg_key = (
-                    package_id,
-                    architecture_id,
-                    firmware_build,
-                    target_firmware_build,
-                    record_date,
-                )
-                parsed_rows.append((agg_key, target_noarch, download_source))
-
-                if agg_key not in build_ids:
-                    build_ids[agg_key] = build_id
-
-            processed_keys.append(key)
-
-        except (BotoCoreError, ClientError) as e:
-            logger.error("Failed to read %s: %s", key, e)
-            continue
-
-    counts, target_noarchs, download_sources = aggregate_parsed(parsed_rows)
-
-    if counts:
-        rows = build_upsert_rows(counts, build_ids, target_noarchs, download_sources)
-        try:
-            dialect = db.engine.dialect.name
-            # ``constraint=`` (by unique-constraint name) is PostgreSQL-only;
-            # SQLite targets the same constraint via its columns. Postgres uses
-            # NULLS NOT DISTINCT, so manual rows (NULL device dimensions)
-            # conflict and update; SQLite treats NULLs as distinct, so those
-            # rows can duplicate there.
-            conflict_target = {
-                "package_id",
-                "architecture_id",
-                "firmware_build",
-                "target_firmware_build",
-                "date",
-            }
-            if dialect == "postgresql":
-                from sqlalchemy.dialects.postgresql import insert as upsert_insert
-
-                stmt = upsert_insert(DownloadStat).values(rows)
-                stmt = stmt.on_conflict_do_update(
-                    constraint="uq_download_stat",
-                    set_={
-                        "count": DownloadStat.count + stmt.excluded.count,
-                        "target_noarch": stmt.excluded.target_noarch,
-                    },
-                )
-            elif dialect == "sqlite":
-                from sqlalchemy.dialects.sqlite import insert as upsert_insert
-
-                stmt = upsert_insert(DownloadStat).values(rows)
-                stmt = stmt.on_conflict_do_update(
-                    index_elements=sorted(conflict_target),
-                    set_={
-                        "count": DownloadStat.count + stmt.excluded.count,
-                        "target_noarch": stmt.excluded.target_noarch,
-                    },
-                )
-            else:
-                raise RuntimeError(f"Upsert not supported for dialect: {dialect}")
-
-            db.session.execute(stmt)
-            db.session.commit()
-        except Exception as e:
-            logger.error("Failed to upsert download stats: %s", e)
-            return
-
-    for key in processed_keys:
-        try:
-            s3.delete_object(Bucket=bucket, Key=key)
-        except (BotoCoreError, ClientError) as e:
-            logger.warning("Failed to delete %s: %s", key, e)
-
-    logger.info(
-        "Ingested %d download events from %d file(s). "
-        "Skipped — unknown build path: %d. Manual downloads: %d.",
-        sum(counts.values()),
-        len(processed_keys),
-        skipped_no_build,
-        manual_downloads,
-    )
-
-    # Refresh the materialized view so download counts and badges reflect
-    # the newly ingested data immediately rather than waiting for a
-    # scheduled task.
-    if db.engine.dialect.name == "postgresql":
-        try:
-            db.session.execute(
-                db.text(
-                    "REFRESH MATERIALIZED VIEW CONCURRENTLY package_download_counts"
-                )
-            )
-            db.session.commit()
-            logger.info("Refreshed package_download_counts materialized view.")
-        except Exception as e:
-            logger.error("Failed to refresh package_download_counts: %s", e)
-
-    # The catalog embeds download counts from the materialized view; drop the
-    # memoized entries so the next request observes the refreshed counts.
+    from .adapters.download_stats import SqlAlchemyDownloadStatStore
+    from .adapters.log_source import S3LogSource
+    from .application.ingest import ingest_download_logs
     from .views.nas import clear_catalog_cache
 
-    clear_catalog_cache()
+    ingest_download_logs(
+        S3LogSource.from_config(current_app.config),
+        SqlAlchemyDownloadStatStore(db.session, db.engine),
+        clear_catalog_cache,
+    )

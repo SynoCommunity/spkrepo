@@ -5,6 +5,7 @@ No S3/DB/date-today side effects except an explicit fallback parameter so
 units can inject a fixed date.
 """
 
+import json
 import urllib.parse
 from collections import defaultdict
 from datetime import date, datetime
@@ -75,6 +76,68 @@ def classify_source(arch_code: str | None, firmware_build: int | None) -> str:
     if arch_code is None or firmware_build is None:
         return "manual"
     return "catalog"
+
+
+def iter_log_records(lines):
+    """Yield parsed dict records from raw JSONL log lines.
+
+    Accepts bytes or str lines; ignores blank lines, invalid UTF-8/invalid
+    JSON, and JSON values that are not objects.
+    """
+    for raw_line in lines:
+        if isinstance(raw_line, bytes):
+            try:
+                raw_line = raw_line.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+        raw_line = raw_line.strip()
+        if not raw_line:
+            continue
+        try:
+            record = json.loads(raw_line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(record, dict):
+            yield record
+
+
+def normalize_download(record: dict, today: date | None = None) -> tuple:
+    """Parse one CDN record and normalise its source dimensions.
+
+    Returns ``(url_path, arch_code, firmware_build, record_date,
+    target_firmware_build, target_noarch, download_source)``. Manual
+    (out-of-catalog) downloads carry no trustworthy device context, so their
+    ``arch_code`` and ``firmware_build`` are cleared to aggregate separately.
+    """
+    (
+        url_path,
+        arch_code,
+        firmware_build,
+        record_date,
+        target_firmware_build,
+        target_noarch,
+    ) = parse_download(record, today)
+    source = classify_source(arch_code, firmware_build)
+    if source == "manual":
+        arch_code = None
+        firmware_build = None
+    return (
+        url_path,
+        arch_code,
+        firmware_build,
+        record_date,
+        target_firmware_build,
+        target_noarch,
+        source,
+    )
+
+
+def iter_downloads(lines, today: date | None = None):
+    """Yield normalised download tuples for countable records in log lines."""
+    for record in iter_log_records(lines):
+        if not is_countable_download(record):
+            continue
+        yield normalize_download(record, today)
 
 
 def aggregate_parsed(
