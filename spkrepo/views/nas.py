@@ -19,6 +19,7 @@ from flask import (
 )
 from sqlalchemy.orm import aliased
 
+from ..domain.catalog import catalog_envelope, parse_catalog_query
 from ..ext import cache, db
 from ..models import (
     Architecture,
@@ -191,22 +192,15 @@ def get_catalog(arch, build, major, language, beta):
         for b in latest_build
     ]
 
-    # DSM 5.1+
-    if build >= 5004:
-        result = {"packages": packages}
-        # DSM 6 only
-        if build < 40000:
-            keyrings = []
-            if current_app.config["GNUPG_PATH"] is not None:  # pragma: no cover
-                gpg = gnupg.GPG(gnupghome=current_app.config["GNUPG_PATH"])
-                keyrings.append(
-                    gpg.export_keys(current_app.config["GNUPG_FINGERPRINT"]).strip()
-                )
-            result["keyrings"] = keyrings
-    else:
-        result = packages
-
-    return result
+    keyrings = []
+    if (
+        5004 <= build < 40000 and current_app.config["GNUPG_PATH"] is not None
+    ):  # pragma: no cover
+        gpg = gnupg.GPG(gnupghome=current_app.config["GNUPG_PATH"])
+        keyrings.append(
+            gpg.export_keys(current_app.config["GNUPG_FINGERPRINT"]).strip()
+        )
+    return catalog_envelope(packages, build, keyrings)
 
 
 def build_package_entry(b, language, arch, build, counts_by_package):
@@ -282,6 +276,22 @@ def clear_catalog_cache():
     cache.delete_memoized(get_catalog)
 
 
+def _catalog_major_for_build(build):
+    """Closest known DSM major for a firmware build, or None if unknown."""
+    closest_firmware = (
+        db.session.execute(
+            db.select(Firmware)
+            .filter(Firmware.build <= build, Firmware.type == "dsm")
+            .order_by(Firmware.build.desc())
+        )
+        .scalars()
+        .first()
+    )
+    if not closest_firmware or not closest_firmware.version:
+        return None
+    return int(closest_firmware.version.split(".")[0])
+
+
 @nas.route("/", methods=["POST", "GET"])
 def catalog():
     """Return the package catalog for a DSM/SRM device.
@@ -341,43 +351,15 @@ def catalog():
             return redirect(url_for("frontend.packages"))
         abort(400)
 
-    language = request.values["language"]
-    if not is_valid_language(language):
-        abort(422)
-    from ..domain.shared_kernel import translate_arch_from_syno as _translate_arch
-
-    arch = _translate_arch(request.values["arch"])
-    if not is_valid_arch(arch):
-        abort(422)
     try:
-        build = int(request.values["build"])
+        arch, build, major, language, beta = parse_catalog_query(
+            request.values,
+            is_valid_language,
+            is_valid_arch,
+            _catalog_major_for_build,
+        )
     except ValueError:
         abort(422)
-
-    # DSM 7.0+ does not support beta packages
-    if build < 40000:
-        beta = request.values.get("package_update_channel") == "beta"
-    else:
-        beta = False
-
-    if "major" in request.values:
-        try:
-            major = int(request.values["major"])
-        except ValueError:
-            abort(422)
-    else:
-        closest_firmware = (
-            db.session.execute(
-                db.select(Firmware)
-                .filter(Firmware.build <= build, Firmware.type == "dsm")
-                .order_by(Firmware.build.desc())
-            )
-            .scalars()
-            .first()
-        )
-        if not closest_firmware or not closest_firmware.version:
-            abort(422)
-        major = int(closest_firmware.version.split(".")[0])
 
     result = get_catalog(arch, build, major, language, beta)
     return Response(json.dumps(result), mimetype="application/json")

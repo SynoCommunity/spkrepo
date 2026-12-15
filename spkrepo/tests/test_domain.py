@@ -473,6 +473,84 @@ class TestCatalog:
             "DSM",
         ]
 
+    def test_parse_catalog_query(self):
+        def parse(values, major_for=lambda build: 6):
+            return catalog.parse_catalog_query(
+                values,
+                lambda language: language == "enu",
+                lambda arch: arch in {"88f628x", "cedarview"},
+                major_for,
+            )
+
+        assert parse(
+            {
+                "build": "1594",
+                "arch": "88f6281",
+                "language": "enu",
+                "major": "5",
+            }
+        ) == ("88f628x", 1594, 5, "enu", False)
+        assert parse({"build": "23739", "arch": "cedarview", "language": "enu"}) == (
+            "cedarview",
+            23739,
+            6,
+            "enu",
+            False,
+        )
+        assert (
+            parse(
+                {
+                    "build": "1594",
+                    "arch": "88f6281",
+                    "language": "enu",
+                    "package_update_channel": "beta",
+                }
+            )[4]
+            is True
+        )
+        # DSM 7 ignores the beta channel.
+        assert (
+            parse(
+                {
+                    "build": "40000",
+                    "arch": "88f6281",
+                    "language": "enu",
+                    "package_update_channel": "beta",
+                }
+            )[4]
+            is False
+        )
+        for bad in (
+            {"build": "1594", "arch": "88f6281"},  # missing language
+            {"build": "1594", "arch": "88f6281", "language": "zzz"},
+            {"build": "1594", "arch": "unknown", "language": "enu"},
+            {"build": "bad", "arch": "88f6281", "language": "enu"},
+            {"build": "1594", "arch": "88f6281", "language": "enu", "major": "abc"},
+        ):
+            with pytest.raises(ValueError):
+                parse(bad)
+        with pytest.raises(ValueError):
+            parse(
+                {"build": "1594", "arch": "88f6281", "language": "enu"},
+                major_for=lambda build: None,
+            )
+
+    def test_catalog_envelope(self):
+        packages = [{"package": "p"}]
+        assert catalog.catalog_envelope(packages, 1594, ["K"]) == packages
+        assert catalog.catalog_envelope(packages, 5004, ["K"]) == {
+            "packages": packages,
+            "keyrings": ["K"],
+        }
+        assert catalog.catalog_envelope(packages, 23739, ["K"]) == {
+            "packages": packages,
+            "keyrings": ["K"],
+        }
+        assert catalog.catalog_envelope(packages, 40000, ["K"]) == {
+            "packages": packages
+        }
+        assert catalog.catalog_envelope(packages, 42661) == {"packages": packages}
+
 
 class TestSpk:
     def test_parse_info_lines_ok(self):

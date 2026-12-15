@@ -160,6 +160,7 @@ class CatalogTestCase(BaseTestCase):
             (dict(arch="88f6281", build="zzzz", language="enu"), 422),
             (dict(arch="88f6281", build="1594", language="zzz"), 422),
             (dict(arch="88f6281", build="1594", language="enu", major="abc"), 422),
+            (dict(arch="88f6281", build="1", language="enu"), 422),
         ]
         for data, status in cases:
             with self.subTest(data=data, status=status):
