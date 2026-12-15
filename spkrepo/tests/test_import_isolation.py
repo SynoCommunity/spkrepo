@@ -49,6 +49,7 @@ PROBE = (
         "application.ingest",
         "application.signing",
         "application.tasks",
+        "application.upload",
     ],
 )
 def test_pure_subpackage_import_is_isolated(module):
