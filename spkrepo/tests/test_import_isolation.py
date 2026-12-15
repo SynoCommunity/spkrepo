@@ -7,6 +7,7 @@ SQLAlchemy modules cannot mask a regression.
 
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -30,28 +31,28 @@ PROBE = (
 )
 
 
-@pytest.mark.parametrize(
-    "module",
-    [
-        "domain",
-        "domain.browsing",
-        "domain.catalog",
-        "domain.downloads",
-        "domain.registration",
-        "domain.shared_kernel",
-        "domain.spk",
-        "domain.upload",
-        "domain.versions",
-        "domain.access",
-        "domain.storage_policy",
-        "application.activation",
-        "application.charts",
-        "application.ingest",
-        "application.signing",
-        "application.tasks",
-        "application.upload",
-    ],
-)
+PURE_PACKAGES = ("domain", "application")
+
+
+def _pure_modules():
+    """Discover every module in the pure domain/application packages.
+
+    Derived from the package tree so new modules are guarded automatically
+    instead of relying on a manually maintained list.
+    """
+    package_root = Path(__file__).resolve().parents[1]
+    modules = []
+    for package in PURE_PACKAGES:
+        modules.append(package)
+        modules.extend(
+            f"{package}.{path.stem}"
+            for path in sorted((package_root / package).glob("*.py"))
+            if path.name != "__init__.py"
+        )
+    return modules
+
+
+@pytest.mark.parametrize("module", _pure_modules())
 def test_pure_subpackage_import_is_isolated(module):
     """Importing a pure module must not preload Flask/DB/boto3/Celery."""
     result = subprocess.run(
