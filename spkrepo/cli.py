@@ -279,13 +279,12 @@ def ingest_logs():
     Thin command adapter: wires the S3 log source and SQLAlchemy store to
     :func:`spkrepo.application.ingest.ingest_download_logs`.
     """
-    from .adapters.download_stats import SqlAlchemyDownloadStatStore
-    from .adapters.log_source import S3LogSource
-    from .application.ingest import ingest_download_logs
+    from .composition import run_ingest_downloads
     from .views.nas import clear_catalog_cache
 
-    ingest_download_logs(
-        S3LogSource.from_config(current_app.config),
-        SqlAlchemyDownloadStatStore(db.session, db.engine),
+    run_ingest_downloads(
+        db.session,
+        db.engine,
+        current_app.config,
         clear_catalog_cache,
     )

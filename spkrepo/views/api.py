@@ -17,16 +17,14 @@ from flask_restful import Api, Resource, abort
 from flask_security import current_user
 
 from ..adapters.spk_io import SPK
-from ..adapters.upload_files import LocalUploadFiles
-from ..adapters.upload_store import SqlAlchemyUploadStore
 from ..application.upload import (
     UploadConflictError,
     UploadPermissionError,
     UploadSigningError,
     UploadStorageError,
     UploadValidationError,
-    create_upload,
 )
+from ..composition import run_upload
 from ..exceptions import SPKParseError
 from ..ext import db
 from ..models import user_datastore
@@ -118,11 +116,11 @@ class Packages(Resource):
             signer = sign_package
 
         try:
-            result = create_upload(
+            result = run_upload(
                 spk,
                 current_user,
-                store=SqlAlchemyUploadStore(db.session),
-                files=LocalUploadFiles(current_app.config["DATA_PATH"]),
+                session=db.session,
+                data_path=current_app.config["DATA_PATH"],
                 signer=signer,
             )
         except UploadValidationError as e:
