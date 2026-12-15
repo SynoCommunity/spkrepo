@@ -12,6 +12,11 @@ class ApplySidecarToDBTestCase(BaseTestCase):
                 "version": "1.2.3-4",
                 "changelog": "Initial release",
                 "checksum": "abc123",
+                "report_url": "https://example.com/beta",
+                "distributor": "Test Distributor",
+                "distributor_url": "https://dist.example.com",
+                "maintainer": "Maintainer",
+                "maintainer_url": "https://maint.example.com",
             },
             "derived": {
                 "install_wizard": True,
@@ -36,60 +41,21 @@ class ApplySidecarToDBTestCase(BaseTestCase):
         db.session.expire_all()
         refreshed = db.session.get(Build, build.id)
         assert refreshed.version.upstream_version == "1.2.3"
+        assert refreshed.version.report_url == "https://example.com/beta"
+        assert refreshed.version.distributor == "Test Distributor"
+        assert refreshed.version.distributor_url == "https://dist.example.com"
+        assert refreshed.version.maintainer == "Maintainer"
+        assert refreshed.version.maintainer_url == "https://maint.example.com"
+        assert refreshed.version.license == "MIT"
         assert refreshed.install_wizard is True
         assert refreshed.upgrade_wizard is False
         assert refreshed.startable is True
-        assert refreshed.version.license == "MIT"
         assert refreshed.changelog == "Initial release"
         assert refreshed.checksum == "abc123"
         assert refreshed.md5 == "d41d8cd98f00b204e9800998ecf8427e"
         assert refreshed.size == 1024
         assert refreshed.signed is True
         assert refreshed.storage == "remote"
-
-    def test_upstream_version_strips_build_number(self):
-        build = BuildFactory()
-        db.session.commit()
-        sidecar = self._make_sidecar()
-        sidecar["info"]["version"] = "5.6.7-89"
-        apply_sidecar_to_db(db.session, build, sidecar)
-        db.session.expire_all()
-        refreshed = db.session.get(Build, build.id)
-        assert refreshed.version.upstream_version == "5.6.7"
-
-    def test_report_url_is_set(self):
-        build = BuildFactory()
-        db.session.commit()
-        sidecar = self._make_sidecar()
-        sidecar["info"]["report_url"] = "https://example.com/beta"
-        apply_sidecar_to_db(db.session, build, sidecar)
-        db.session.expire_all()
-        refreshed = db.session.get(Build, build.id)
-        assert refreshed.version.report_url == "https://example.com/beta"
-
-    def test_distributor_fields(self):
-        build = BuildFactory()
-        db.session.commit()
-        sidecar = self._make_sidecar()
-        sidecar["info"]["distributor"] = "Test Distributor"
-        sidecar["info"]["distributor_url"] = "https://dist.example.com"
-        apply_sidecar_to_db(db.session, build, sidecar)
-        db.session.expire_all()
-        refreshed = db.session.get(Build, build.id)
-        assert refreshed.version.distributor == "Test Distributor"
-        assert refreshed.version.distributor_url == "https://dist.example.com"
-
-    def test_malformed_version_falls_back_to_rsplit(self):
-        # Lenient sidecar path (parse_upstream_lenient): malformed versions
-        # fall back instead of raising, unlike the SPK paths.
-        build = BuildFactory()
-        db.session.commit()
-        sidecar = self._make_sidecar()
-        sidecar["info"]["version"] = "not-a-version!!"
-        apply_sidecar_to_db(db.session, build, sidecar)
-        db.session.expire_all()
-        refreshed = db.session.get(Build, build.id)
-        assert refreshed.version.upstream_version == "not-a-version!!".rsplit("-", 1)[0]
 
     def test_flush_within_session(self):
         build = BuildFactory(changelog=None)

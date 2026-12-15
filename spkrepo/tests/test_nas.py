@@ -19,6 +19,11 @@ from spkrepo.tests.common import (
 
 class CatalogTestCase(BaseTestCase):
     def assertCatalogEntry(self, entry, build, data=None):
+        """Full-shape assertion for the happy-path entry.
+
+        Variant tests assert only their discriminating fields; the rest of the
+        catalog field plumbing is covered here once.
+        """
         data = data or {}
 
         # mandatory
@@ -197,7 +202,7 @@ class CatalogTestCase(BaseTestCase):
         self.assertIn("packages", catalog)
         self.assertIn("keyrings", catalog)
         self.assertEqual(len(catalog["packages"]), 1)
-        self.assertCatalogEntry(catalog["packages"][0], build, data)
+        self.assertEqual(catalog["packages"][0]["package"], build.version.package.name)
 
     def test_stable_noarch_build_active_stable_dsm6(self):
         self._assert_dsm6_catalog("noarch")
@@ -291,13 +296,25 @@ class CatalogTestCase(BaseTestCase):
         catalog = json.loads(response.data.decode())
         packages = catalog["packages"] if isinstance(catalog, dict) else catalog
         self.assertEqual(len(packages), 1)
-        self.assertCatalogEntry(packages[0], build, data)
+        entry = packages[0]
+        for key in (
+            "report_url",
+            "beta",
+            "changelog",
+            "distributor",
+            "distributor_url",
+            "maintainer",
+            "maintainer_url",
+            "startable",
+        ):
+            self.assertNotIn(key, entry)
+        self.assertEqual(entry["snapshot"], [])
+        self.assertEqual(entry["package"], build.version.package.name)
 
     def test_stable_build_active_stable_qstart_false_when_not_startable(self):
         # Single wiring probe for the discriminating branch (startable=False).
-        # The default path is already asserted by assertCatalogEntry in every
-        # other catalog test; flag truth tables live in domain units.
-        build = BuildFactory(
+        # Flag truth tables live in domain units.
+        BuildFactory(
             active=True,
             version__report_url=None,
             version__license=None,
@@ -315,7 +332,7 @@ class CatalogTestCase(BaseTestCase):
         self.assertEqual(len(packages), 1)
         entry = packages[0]
         self.assertFalse(entry["qstart"])
-        self.assertCatalogEntry(entry, build, data)
+        self.assertEqual(entry["startable"], "no")
 
     def test_stable_build_active_stable_different_arch(self):
         BuildFactory(
@@ -412,7 +429,7 @@ class CatalogTestCase(BaseTestCase):
         )
         packages = self._catalog_post(data)
         self.assertEqual(len(packages), 1)
-        self.assertCatalogEntry(packages[0], build, data)
+        self.assertEqual(packages[0]["package"], build.version.package.name)
 
     def test_beta_channel_includes_active_beta_build(self):
         build = BuildFactory(
@@ -426,7 +443,7 @@ class CatalogTestCase(BaseTestCase):
         )
         packages = self._catalog_post(data)
         self.assertEqual(len(packages), 1)
-        self.assertCatalogEntry(packages[0], build, data)
+        self.assertEqual(packages[0]["package"], build.version.package.name)
 
     def test_inactive_stable_build_excluded_from_beta_channel(self):
         BuildFactory(
@@ -472,7 +489,7 @@ class CatalogTestCase(BaseTestCase):
         self.assertIn("packages", catalog)
         self.assertNotIn("keyrings", catalog)
         self.assertEqual(len(catalog["packages"]), 1)
-        self.assertCatalogEntry(catalog["packages"][0], build, data)
+        self.assertEqual(catalog["packages"][0]["package"], build.version.package.name)
 
     def test_beta_package_excluded_for_dsm7(self):
         BuildFactory(

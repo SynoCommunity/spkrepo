@@ -15,6 +15,7 @@ from spkrepo.tests.common import (
     BuildFactory,
     PackageFactory,
     VersionFactory,
+    assert_view_access,
     create_info,
     create_spk,
     patch_resync_file,
@@ -23,24 +24,17 @@ from spkrepo.tests.common import (
 
 
 class UserTestCase(BaseTestCase):
-    def test_anonymous(self):
-        self.assert403(self.client.get(url_for("user.index_view")))
-
-    def test_user(self):
-        with self.logged_user():
-            self.assert403(self.client.get(url_for("user.index_view")))
-
-    def test_developer(self):
-        with self.logged_user("developer"):
-            self.assert403(self.client.get(url_for("user.index_view")))
-
-    def test_package_admin(self):
-        with self.logged_user("package_admin"):
-            self.assert403(self.client.get(url_for("user.index_view")))
-
-    def test_admin(self):
-        with self.logged_user("admin"):
-            self.assert200(self.client.get(url_for("user.index_view")))
+    def test_access_matrix(self):
+        assert_view_access(
+            self,
+            "user.index_view",
+            [
+                ((), 403),
+                (("developer",), 403),
+                (("package_admin",), 403),
+                (("admin",), 200),
+            ],
+        )
 
     def test_action_activate_one(self):
         with self.logged_user("admin"):
@@ -133,24 +127,17 @@ class _AdminActionTestMixin:
     def _rowid(build):
         raise NotImplementedError
 
-    def test_anonymous(self):
-        self.assert403(self.client.get(url_for(self._index_endpoint)))
-
-    def test_user(self):
-        with self.logged_user():
-            self.assert403(self.client.get(url_for(self._index_endpoint)))
-
-    def test_developer(self):
-        with self.logged_user("developer"):
-            self.assert200(self.client.get(url_for(self._index_endpoint)))
-
-    def test_package_admin(self):
-        with self.logged_user("package_admin"):
-            self.assert200(self.client.get(url_for(self._index_endpoint)))
-
-    def test_admin(self):
-        with self.logged_user("admin"):
-            self.assert403(self.client.get(url_for(self._index_endpoint)))
+    def test_access_matrix(self):
+        assert_view_access(
+            self,
+            self._index_endpoint,
+            [
+                ((), 403),
+                (("developer",), 200),
+                (("package_admin",), 200),
+                (("admin",), 403),
+            ],
+        )
 
     def test_action_resync_info_visible_to_package_admin(self):
         with self.logged_user("package_admin"):
@@ -218,6 +205,56 @@ class _AdminActionTestMixin:
             response = self.client.get(url_for(self._index_endpoint))
             self.assert200(response)
             self.assertNotIn("Resync File", response.data.decode())
+
+    def test_action_resync_info_allowed_for_package_admin(self):
+        build = BuildFactory()
+        db.session.commit()
+        with self.logged_user("package_admin"):
+            with patch_resync_info():
+                response = self.client.post(
+                    url_for(self._action_endpoint),
+                    follow_redirects=True,
+                    data=dict(action="05_resync_info", rowid=[self._rowid(build)]),
+                )
+        self.assert200(response)
+        self.assertIn("queued", response.data.decode())
+
+    def test_action_resync_info_blocked_for_developer(self):
+        build = BuildFactory()
+        db.session.commit()
+        with self.logged_user("developer") as user:
+            build.version.package.maintainers.append(user)
+            db.session.commit()
+            response = self.client.post(
+                url_for(self._action_endpoint),
+                data=dict(action="05_resync_info", rowid=[self._rowid(build)]),
+            )
+        self.assert403(response)
+
+    def test_action_resync_file_allowed_for_package_admin(self):
+        build = BuildFactory()
+        db.session.commit()
+        with self.logged_user("package_admin"):
+            with patch_resync_file():
+                response = self.client.post(
+                    url_for(self._action_endpoint),
+                    follow_redirects=True,
+                    data=dict(action="06_resync_file", rowid=[self._rowid(build)]),
+                )
+        self.assert200(response)
+        self.assertIn("queued", response.data.decode())
+
+    def test_action_resync_file_blocked_for_developer(self):
+        build = BuildFactory()
+        db.session.commit()
+        with self.logged_user("developer") as user:
+            build.version.package.maintainers.append(user)
+            db.session.commit()
+            response = self.client.post(
+                url_for(self._action_endpoint),
+                data=dict(action="06_resync_file", rowid=[self._rowid(build)]),
+            )
+        self.assert403(response)
 
     def test_action_activate_one(self):
         with self.logged_user("package_admin"):
@@ -598,56 +635,6 @@ class VersionTestCase(_AdminActionTestMixin, BaseTestCase):
         self.assertFalse(db.session.get(Build, build1.id).active)
         self.assertFalse(db.session.get(Build, build2.id).active)
 
-    def test_action_resync_info_allowed_for_package_admin(self):
-        build = BuildFactory()
-        db.session.commit()
-        with self.logged_user("package_admin"):
-            with patch_resync_info():
-                response = self.client.post(
-                    url_for("version.action_view"),
-                    follow_redirects=True,
-                    data=dict(action="05_resync_info", rowid=[build.version.id]),
-                )
-        self.assert200(response)
-        self.assertIn("queued", response.data.decode())
-
-    def test_action_resync_info_blocked_for_developer(self):
-        build = BuildFactory()
-        db.session.commit()
-        with self.logged_user("developer") as user:
-            build.version.package.maintainers.append(user)
-            db.session.commit()
-            response = self.client.post(
-                url_for("version.action_view"),
-                data=dict(action="05_resync_info", rowid=[build.version.id]),
-            )
-        self.assert403(response)
-
-    def test_action_resync_file_allowed_for_package_admin(self):
-        build = BuildFactory()
-        db.session.commit()
-        with self.logged_user("package_admin"):
-            with patch_resync_file():
-                response = self.client.post(
-                    url_for("version.action_view"),
-                    follow_redirects=True,
-                    data=dict(action="06_resync_file", rowid=[build.version.id]),
-                )
-        self.assert200(response)
-        self.assertIn("queued", response.data.decode())
-
-    def test_action_resync_file_blocked_for_developer(self):
-        build = BuildFactory()
-        db.session.commit()
-        with self.logged_user("developer") as user:
-            build.version.package.maintainers.append(user)
-            db.session.commit()
-            response = self.client.post(
-                url_for("version.action_view"),
-                data=dict(action="06_resync_file", rowid=[build.version.id]),
-            )
-        self.assert403(response)
-
 
 class BuildTestCase(_AdminActionTestMixin, BaseTestCase):
     _index_endpoint = "build.index_view"
@@ -783,56 +770,6 @@ class BuildTestCase(_AdminActionTestMixin, BaseTestCase):
         self.assertEqual(refreshed_build.md5, refreshed_build.calculate_md5())
         self.assertIsNotNone(refreshed_build.size)
         self.assertGreater(refreshed_build.size, 0)
-
-    def test_action_resync_info_allowed_for_package_admin(self):
-        build = BuildFactory()
-        db.session.commit()
-        with self.logged_user("package_admin"):
-            with patch_resync_info():
-                response = self.client.post(
-                    url_for("build.action_view"),
-                    follow_redirects=True,
-                    data=dict(action="05_resync_info", rowid=[build.id]),
-                )
-        self.assert200(response)
-        self.assertIn("queued", response.data.decode())
-
-    def test_action_resync_info_blocked_for_developer(self):
-        build = BuildFactory()
-        db.session.commit()
-        with self.logged_user("developer") as user:
-            build.version.package.maintainers.append(user)
-            db.session.commit()
-            response = self.client.post(
-                url_for("build.action_view"),
-                data=dict(action="05_resync_info", rowid=[build.id]),
-            )
-        self.assert403(response)
-
-    def test_action_resync_file_allowed_for_package_admin(self):
-        build = BuildFactory()
-        db.session.commit()
-        with self.logged_user("package_admin"):
-            with patch_resync_file():
-                response = self.client.post(
-                    url_for("build.action_view"),
-                    follow_redirects=True,
-                    data=dict(action="06_resync_file", rowid=[build.id]),
-                )
-        self.assert200(response)
-        self.assertIn("queued", response.data.decode())
-
-    def test_action_resync_file_blocked_for_developer(self):
-        build = BuildFactory()
-        db.session.commit()
-        with self.logged_user("developer") as user:
-            build.version.package.maintainers.append(user)
-            db.session.commit()
-            response = self.client.post(
-                url_for("build.action_view"),
-                data=dict(action="06_resync_file", rowid=[build.id]),
-            )
-        self.assert403(response)
 
     def test_action_unsign_skips_active_build(self):
         build = BuildFactory(active=True)

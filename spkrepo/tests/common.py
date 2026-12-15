@@ -20,7 +20,7 @@ import factory.alchemy
 import factory.fuzzy
 import faker
 from factory.alchemy import SQLAlchemyModelFactory
-from flask import current_app, url_for
+from flask import current_app, g, url_for
 from flask_security import hash_password
 from flask_testing import TestCase
 
@@ -831,3 +831,31 @@ def create_spk(
     spk_stream.seek(0)
 
     return spk_stream
+
+
+def assert_view_access(case, endpoint, expectations, anonymous_status=403):
+    """Assert HTTP status for anonymous and per-role GETs to ``endpoint``.
+
+    ``expectations`` is an iterable of ``((roles...), status)``; an empty roles
+    tuple is a plain authenticated user. Pass ``anonymous_status=None`` to skip
+    the anonymous check when a test asserts its redirect separately.
+    """
+    if anonymous_status is not None:
+        response = case.client.get(url_for(endpoint))
+        case.assertEqual(
+            response.status_code, anonymous_status, f"anonymous {endpoint}"
+        )
+    for roles, expected in expectations:
+        with case.subTest(endpoint=endpoint, roles=roles or ("user",)):
+            user = case.create_user(*roles)
+            with case.client.session_transaction() as sess:
+                sess["_user_id"] = user.get_id()
+                sess["_fresh"] = True
+            # The test harness keeps one app context alive; drop Flask-Login /
+            # Flask-Principal's per-context caches so the next role takes effect.
+            g.pop("_login_user", None)
+            g.pop("identity", None)
+            response = case.client.get(url_for(endpoint))
+            case.assertEqual(response.status_code, expected, endpoint)
+            with case.client.session_transaction() as sess:
+                sess.clear()
