@@ -176,7 +176,7 @@ def apply_info_from_spk(session, build, spk, md5_hash):
 
         firmware_max_value = info.get("os_max_ver")
         firmware_max = resolve_firmware(session, firmware_max_value, allow_none=True)
-        from ..domain.upload import validate_firmware_range as _validate_fw
+        from ..domain.shared_kernel import validate_firmware_range as _validate_fw
 
         try:
             _validate_fw(

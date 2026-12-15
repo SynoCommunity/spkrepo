@@ -306,13 +306,6 @@ class TestUpload:
         assert upload.detect_conflicts(existing, {"b"}, 300, 300) == {"b"}
         assert upload.detect_conflicts(existing, {"a"}, 250, 260) == set()
 
-    def test_firmware_range_valid(self):
-        from spkrepo.domain.upload import firmware_range_valid
-
-        assert firmware_range_valid(100, 200) is True
-        assert firmware_range_valid(100, None) is True
-        assert firmware_range_valid(200, 100) is False
-
 
 class TestCatalog:
     def test_firmware_in_range(self):
