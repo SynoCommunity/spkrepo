@@ -3,7 +3,6 @@
 
 import os
 import shutil
-from datetime import date, timedelta
 from urllib.parse import parse_qs, urlparse
 
 from flask import current_app, request
@@ -16,17 +15,13 @@ from markupsafe import Markup
 from wtforms.validators import Regexp
 
 from ... import storage as storage_service
+from ...adapters.admin_repository import (
+    package_arch_breakdown,
+    package_firmware_breakdown,
+)
 from ...adapters.spk_io import SPK
 from ...ext import db
-from ...models import (
-    Architecture,
-    Build,
-    DownloadStat,
-    Firmware,
-    Package,
-    PackageDownloadCounts,
-    Version,
-)
+from ...models import Build, Package, PackageDownloadCounts, Version
 from ..frontend import invalidate_packages_cache
 from ..nas import clear_catalog_cache
 from .actions import ActivationActionsMixin, MaintainerScopedMixin, SignResyncMixin
@@ -225,60 +220,12 @@ class PackageView(DetailsNavigationMixin, ModelView):
     def _get_arch_breakdown(self):
         """Top-3 architectures by downloads (last 90 days) for the detail chart."""
         pkg_id = request.args.get("id", type=int)
-        if not pkg_id:
-            return None
-        cutoff = date.today() - timedelta(days=90)
-        rows = db.session.execute(
-            db.select(
-                Architecture.code,
-                db.func.sum(DownloadStat.count).label("total"),
-            )
-            .join(Architecture, Architecture.id == DownloadStat.architecture_id)
-            .where(
-                db.and_(
-                    DownloadStat.package_id == pkg_id,
-                    DownloadStat.date >= cutoff,
-                )
-            )
-            .group_by(Architecture.code)
-            .order_by(db.desc("total"))
-            .limit(3)
-        ).all()
-        if not rows:
-            return None
-        grand_total = sum(total for _, total in rows)
-        return [(code, total, total / grand_total * 100) for code, total in rows]
+        return package_arch_breakdown(pkg_id) if pkg_id else None
 
     def _get_firmware_breakdown(self):
         """Top-3 firmware builds by downloads (last 90 days) for the detail chart."""
         pkg_id = request.args.get("id", type=int)
-        if not pkg_id:
-            return None
-        cutoff = date.today() - timedelta(days=90)
-        rows = db.session.execute(
-            db.select(
-                Firmware.version,
-                Firmware.build,
-                db.func.sum(DownloadStat.count).label("total"),
-            )
-            .join(Firmware, Firmware.build == DownloadStat.firmware_build)
-            .where(
-                db.and_(
-                    DownloadStat.package_id == pkg_id,
-                    DownloadStat.date >= cutoff,
-                )
-            )
-            .group_by(Firmware.version, Firmware.build)
-            .order_by(db.desc("total"))
-            .limit(3)
-        ).all()
-        if not rows:
-            return None
-        grand_total = sum(total for _, _, total in rows)
-        return [
-            (f"{ver}-{build}", total, total / grand_total * 100)
-            for ver, build, total in rows
-        ]
+        return package_firmware_breakdown(pkg_id) if pkg_id else None
 
     def get_query(self):
         """List query, outer-joined to download counts and archived-filtered.

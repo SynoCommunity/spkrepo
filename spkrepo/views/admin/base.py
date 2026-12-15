@@ -7,7 +7,6 @@ import os
 import uuid
 
 from flask import current_app, flash, session
-from flask_security import current_user
 from markupsafe import Markup
 
 from ... import storage as storage_service
@@ -66,11 +65,6 @@ def _flash_action_results(successes, failures, skipped=None, item_label="item"):
         )
     for name, message in failures:
         flash(f"Failed to process {name}: {message}", "error")
-
-
-def _filter_maintainer(q):
-    """Restrict a Package-rooted query to packages the current user maintains."""
-    return q.join(Package.maintainers).filter(User.id == current_user.id)
 
 
 def _users_with_role(role_name: str) -> list[User]:
