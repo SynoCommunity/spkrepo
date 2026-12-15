@@ -28,7 +28,7 @@ class StoragePort(Protocol):
 class CdnPort(Protocol):
     """CDN cache invalidation."""
 
-    def purge(self, url_path: str) -> None:
+    def purge_cdn(self, url_path: str) -> None:
         """Issue a purge for a path; no-op when unconfigured."""
         ...
 
