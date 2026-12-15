@@ -202,7 +202,7 @@ class ResyncBuildMetadataTaskTestCase(BaseTestCase):
             _packages_for_arch(_PROBE_ARCH)  # prime
             query.reset_mock()
             with patch(
-                "spkrepo.views.tasks.extract_version_metadata",
+                "spkrepo.application.tasks.extract_version_metadata",
                 side_effect=ValueError("bad data"),
             ):
                 result = resync_build_metadata(build.id, str(build))
@@ -250,7 +250,7 @@ class ResyncBuildMetadataTaskTestCase(BaseTestCase):
             opened_paths.append(str(path))
             return original_open(path, *args, **kwargs)
 
-        with patch("spkrepo.views.tasks.io.open", side_effect=counting_open):
+        with patch("spkrepo.adapters.task_files.io.open", side_effect=counting_open):
             result = resync_build_metadata(build1.id, str(build1))
 
         self.assertEqual(result["status"], "ok")
@@ -317,7 +317,10 @@ class ResyncBuildFileTaskTestCase(BaseTestCase):
         original_md5 = build.md5
 
         # Use ValueError so it is caught without triggering the retry path
-        with patch.object(Build, "calculate_size", side_effect=ValueError("bad size")):
+        with patch(
+            "spkrepo.adapters.task_files.LocalTaskFiles.spk_size",
+            side_effect=ValueError("bad size"),
+        ):
             result = resync_build_file(build.id, str(build))
 
         self.assertEqual(result["status"], "error")
@@ -350,8 +353,9 @@ class ResyncBuildFileTaskTestCase(BaseTestCase):
             _packages_for_arch(_PROBE_ARCH)  # prime
             query.reset_mock()
             # Use ValueError so it is caught without triggering the retry path
-            with patch.object(
-                Build, "calculate_size", side_effect=ValueError("bad size")
+            with patch(
+                "spkrepo.adapters.task_files.LocalTaskFiles.spk_size",
+                side_effect=ValueError("bad size"),
             ):
                 resync_build_file(build.id, str(build))
 
