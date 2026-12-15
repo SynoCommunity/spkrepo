@@ -39,6 +39,8 @@ from wtforms.validators import Regexp
 
 from .. import storage as storage_service
 from ..adapters.spk_io import SPK
+from ..application.charts import shape_package_chart
+from ..application.signing import plan_sign, plan_unsign
 from ..ext import cache, celery, db
 from ..models import (
     Architecture,
@@ -402,27 +404,39 @@ class SignResyncMixin:
     def action_07_sign(self, ids):
         """GPG-sign each selected local build (or recover an existing signature)."""
         try:
-            not_local, already_signed, recovered, success, failed = ([], [], [], [], [])
+            data_path = current_app.config["DATA_PATH"]
+            gnupg_configured = current_app.config["GNUPG_PATH"] is not None
+            snapshots = []
             for label, build in self._iter_builds(ids):
-                if build.storage != "local":
-                    not_local.append(label)
-                    continue
-                with io.open(
-                    os.path.join(current_app.config["DATA_PATH"], build.path), "rb+"
-                ) as f:
-                    spk = SPK(f)
-                    if spk.signature is not None:
-                        if not build.signed:
-                            build.signed = True
-                            db.session.commit()
-                            recovered.append(label)
-                        else:
-                            already_signed.append(label)
-                        continue
-                    if current_app.config["GNUPG_PATH"] is None:
-                        failed.append((label, "GNUPG_PATH is not configured"))
-                        continue
-                    try:
+                snapshot = {
+                    "ref": build,
+                    "label": label,
+                    "storage": build.storage,
+                    "signed": build.signed,
+                    "has_signature": False,
+                    "gnupg_configured": gnupg_configured,
+                }
+                if build.storage == "local":
+                    with io.open(os.path.join(data_path, build.path), "rb+") as f:
+                        spk = SPK(f)
+                        snapshot["has_signature"] = spk.signature is not None
+                snapshots.append(snapshot)
+            plan = plan_sign(snapshots)
+
+            failed = [
+                (snapshot["label"], "GNUPG_PATH is not configured")
+                for snapshot in plan["missing_gnupg"]
+            ]
+            success = []
+            for snapshot in plan["recovered"]:
+                snapshot["ref"].signed = True
+                db.session.commit()
+            for snapshot in plan["to_sign"]:
+                label = snapshot["label"]
+                build = snapshot["ref"]
+                try:
+                    with io.open(os.path.join(data_path, build.path), "rb+") as f:
+                        spk = SPK(f)
                         spk.sign(
                             current_app.config["GNUPG_TIMESTAMP_URL"],
                             current_app.config["GNUPG_PATH"],
@@ -431,25 +445,26 @@ class SignResyncMixin:
                         build.signed = True
                         db.session.commit()
                         success.append(label)
-                    except Exception as e:
-                        current_app.logger.exception("Failed to sign build %s", label)
-                        db.session.rollback()
-                        failed.append((label, str(e) or "unknown error"))
-            if not_local:
+                except Exception as e:
+                    current_app.logger.exception("Failed to sign build %s", label)
+                    db.session.rollback()
+                    failed.append((label, str(e) or "unknown error"))
+            if plan["not_local"]:
                 flash(
                     "Build(s) in Object Storage must be re-homed before signing: "
-                    + ", ".join(not_local),
+                    + ", ".join(s["label"] for s in plan["not_local"]),
                     "warning",
                 )
-            if recovered:
+            if plan["recovered"]:
                 flash(
-                    "Signature status corrected for: " + ", ".join(recovered),
+                    "Signature status corrected for: "
+                    + ", ".join(s["label"] for s in plan["recovered"]),
                     "info",
                 )
             _flash_action_results(
                 success,
                 failed,
-                skipped=already_signed,
+                skipped=[s["label"] for s in plan["already_signed"]],
                 item_label="build",
             )
         except Exception:  # pragma: no cover
@@ -460,44 +475,48 @@ class SignResyncMixin:
     def action_08_unsign(self, ids):
         """Strip the GPG signature from each selected inactive local build."""
         try:
-            not_local, not_signed, active_skipped, success, failed = (
-                [],
-                [],
-                [],
-                [],
-                [],
-            )
+            data_path = current_app.config["DATA_PATH"]
+            snapshots = []
             for label, build in self._iter_builds(ids):
-                if build.storage != "local":
-                    not_local.append(label)
-                    continue
-                if build.active:
-                    active_skipped.append(label)
-                    continue
-                with io.open(
-                    os.path.join(current_app.config["DATA_PATH"], build.path), "rb+"
-                ) as f:
-                    spk = SPK(f)
-                    if spk.signature is None:
-                        not_signed.append(label)
-                        continue
-                    try:
+                snapshot = {
+                    "ref": build,
+                    "label": label,
+                    "storage": build.storage,
+                    "active": build.active,
+                    "has_signature": False,
+                }
+                if build.storage == "local" and not build.active:
+                    with io.open(os.path.join(data_path, build.path), "rb+") as f:
+                        spk = SPK(f)
+                        snapshot["has_signature"] = spk.signature is not None
+                snapshots.append(snapshot)
+            plan = plan_unsign(snapshots)
+
+            success = []
+            failed = []
+            for snapshot in plan["to_unsign"]:
+                label = snapshot["label"]
+                build = snapshot["ref"]
+                try:
+                    with io.open(os.path.join(data_path, build.path), "rb+") as f:
+                        spk = SPK(f)
                         spk.unsign()
                         _resync_build_file(build)
                         build.signed = False
                         db.session.commit()
                         success.append(label)
-                    except Exception as e:
-                        current_app.logger.exception("Failed to unsign build %s", label)
-                        db.session.rollback()
-                        failed.append((label, str(e) or "unknown error"))
-            if not_local:
+                except Exception as e:
+                    current_app.logger.exception("Failed to unsign build %s", label)
+                    db.session.rollback()
+                    failed.append((label, str(e) or "unknown error"))
+            if plan["not_local"]:
                 flash(
                     "Build(s) in Object Storage must be re-homed before unsigning: "
-                    + ", ".join(not_local),
+                    + ", ".join(s["label"] for s in plan["not_local"]),
                     "warning",
                 )
-            if active_skipped:
+            if plan["active_skipped"]:
+                active_skipped = [s["label"] for s in plan["active_skipped"]]
                 count = len(active_skipped)
                 flash(
                     (
@@ -512,7 +531,7 @@ class SignResyncMixin:
             _flash_action_results(
                 success,
                 failed,
-                skipped=not_signed,
+                skipped=[s["label"] for s in plan["not_signed"]],
                 item_label="build",
             )
         except Exception:  # pragma: no cover
@@ -1606,26 +1625,6 @@ class BuildView(
 # Admin index
 # ---------------------------------------------------------------------------
 
-#: Chart colour palette, cycled when there are more versions than colours.
-_CHART_PALETTE = [
-    "rgba(91,155,213,0.8)",
-    "rgba(230,126,34,0.8)",
-    "rgba(46,204,113,0.8)",
-    "rgba(155,89,182,0.8)",
-    "rgba(231,76,60,0.8)",
-    "rgba(52,152,219,0.8)",
-    "rgba(26,188,156,0.8)",
-    "rgba(241,196,15,0.8)",
-    "rgba(149,165,166,0.8)",
-    "rgba(44,62,80,0.8)",
-    "rgba(231,76,60,0.6)",
-    "rgba(52,152,219,0.6)",
-    "rgba(46,204,113,0.6)",
-    "rgba(155,89,182,0.6)",
-    "rgba(241,196,15,0.6)",
-    "rgba(230,126,34,0.6)",
-]
-
 
 def _index_stats(
     is_privileged: bool,
@@ -1795,7 +1794,6 @@ def _download_charts(is_privileged: bool) -> tuple[dict, dict, dict]:
         # Step 2: version breakdown for those packages
         pkg_ids = [pid for _, pid in top_pkgs]
         pkg_names = [name for name, _ in top_pkgs]
-        name_index = {name: i for i, name in enumerate(pkg_names)}
         _ver_str = db.func.coalesce(
             Version.upstream_version + "-" + db.cast(Version.version, db.Unicode),
             "Unknown",
@@ -1821,22 +1819,7 @@ def _download_charts(is_privileged: bool) -> tuple[dict, dict, dict]:
             .order_by(Package.name, db.desc(_ver_sort))
         ).all()
 
-        # Build version -> colour mapping
-        all_versions = sorted(set(r[1] for r in rows))
-        ver_colors = {
-            v: _CHART_PALETTE[i % len(_CHART_PALETTE)]
-            for i, v in enumerate(all_versions)
-        }
-        ver_data = {v: [0] * len(pkg_names) for v in all_versions}
-        for name, ver, cnt in rows:
-            ver_data[ver][name_index[name]] = int(cnt)
-
-        pkg_chart[label] = {
-            "packages": pkg_names,
-            "versions": all_versions,
-            "segments": [ver_data[v] for v in all_versions],
-            "colors": [ver_colors[v] for v in all_versions],
-        }
+        pkg_chart[label] = shape_package_chart(pkg_names, rows)
 
         q = (
             db.select(

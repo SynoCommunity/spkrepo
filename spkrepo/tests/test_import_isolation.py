@@ -45,7 +45,9 @@ PROBE = (
         "domain.access",
         "domain.storage_policy",
         "application.activation",
+        "application.charts",
         "application.ingest",
+        "application.signing",
     ],
 )
 def test_pure_subpackage_import_is_isolated(module):

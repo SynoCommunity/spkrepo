@@ -785,6 +785,27 @@ class BuildTestCase(_AdminActionTestMixin, BaseTestCase):
         db.session.expire_all()
         self.assertTrue(db.session.get(Build, build.id).active)
 
+    def test_action_unsign_success_strips_signature(self):
+        build = BuildFactory(active=False, signed=True)
+        db.session.commit()
+        with create_spk(build, signature="signature") as stream:
+            build.save(stream)
+
+        with self.logged_user("admin", "package_admin"):
+            response = self.client.post(
+                url_for("build.action_view"),
+                follow_redirects=True,
+                data=dict(action="08_unsign", rowid=[build.id]),
+            )
+        self.assert200(response)
+        self.assertIn("refreshed", response.data.decode())
+        db.session.expire_all()
+        refreshed = db.session.get(Build, build.id)
+        self.assertFalse(refreshed.signed)
+        spk_path = os.path.join(current_app.config["DATA_PATH"], build.path)
+        with io.open(spk_path, "rb") as f:
+            self.assertIsNone(SPK(f).signature)
+
     def test_action_sign_requires_admin(self):
         build = BuildFactory()
         db.session.commit()
