@@ -5,7 +5,12 @@ from flask import url_for
 
 from spkrepo.ext import db
 from spkrepo.models import Role
-from spkrepo.tests.common import BaseTestCase, PackageFactory, UserFactory
+from spkrepo.tests.common import (
+    BaseTestCase,
+    PackageFactory,
+    UserFactory,
+    assert_view_access,
+)
 
 
 def _select_values(html, name):
@@ -79,22 +84,16 @@ class ReferenceViewTestCase(BaseTestCase):
         ("service.index_view", "apache-web"),
     )
 
-    def test_anonymous(self):
+    def test_access_matrix(self):
+        expectations = [
+            ((), 403),
+            (("developer",), 403),
+            (("package_admin",), 200),
+            (("admin",), 403),
+        ]
         for endpoint, _ in self.ENDPOINTS:
             with self.subTest(endpoint=endpoint):
-                self.assert403(self.client.get(url_for(endpoint)))
-
-    def test_package_admin(self):
-        for endpoint, _ in self.ENDPOINTS:
-            with self.subTest(endpoint=endpoint):
-                with self.logged_user("package_admin"):
-                    self.assert200(self.client.get(url_for(endpoint)))
-
-    def test_developer_blocked(self):
-        for endpoint, _ in self.ENDPOINTS:
-            with self.subTest(endpoint=endpoint):
-                with self.logged_user("developer"):
-                    self.assert403(self.client.get(url_for(endpoint)))
+                assert_view_access(self, endpoint, expectations)
 
     def test_list_contains_expected(self):
         for endpoint, expected in self.ENDPOINTS:
@@ -106,24 +105,24 @@ class ReferenceViewTestCase(BaseTestCase):
 
 
 class TaskStatusViewTestCase(BaseTestCase):
-    def test_anonymous(self):
-        response = self.client.get(url_for("tasks.index"))
-        self.assert302(response)
+    def test_access_matrix(self):
+        assert_view_access(
+            self,
+            "tasks.index",
+            [
+                ((), 302),
+                (("developer",), 200),
+                (("package_admin",), 200),
+                (("admin",), 200),
+            ],
+            anonymous_status=302,
+        )
 
-    def test_package_admin(self):
+    def test_index_renders_for_package_admin(self):
         with self.logged_user("package_admin"):
             response = self.client.get(url_for("tasks.index"))
             self.assert200(response)
             self.assertIn("Task Status", response.data.decode())
-
-    def test_developer(self):
-        with self.logged_user("developer"):
-            self.assert200(self.client.get(url_for("tasks.index")))
-
-    def test_user_blocked(self):
-        with self.logged_user():
-            response = self.client.get(url_for("tasks.index"))
-            self.assert302(response)
 
     def test_status_json_returns_empty_list(self):
         with self.logged_user("package_admin"):

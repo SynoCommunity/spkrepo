@@ -10,29 +10,23 @@ from spkrepo.tests.common import (
     BuildFactory,
     DownloadStatFactory,
     PackageFactory,
+    assert_view_access,
     create_image,
 )
 
 
 class PackageTestCase(BaseTestCase):
-    def test_anonymous(self):
-        self.assert403(self.client.get(url_for("package.index_view")))
-
-    def test_user(self):
-        with self.logged_user():
-            self.assert403(self.client.get(url_for("package.index_view")))
-
-    def test_developer(self):
-        with self.logged_user("developer"):
-            self.assert403(self.client.get(url_for("package.index_view")))
-
-    def test_package_admin(self):
-        with self.logged_user("package_admin"):
-            self.assert200(self.client.get(url_for("package.index_view")))
-
-    def test_admin(self):
-        with self.logged_user("admin"):
-            self.assert403(self.client.get(url_for("package.index_view")))
+    def test_access_matrix(self):
+        assert_view_access(
+            self,
+            "package.index_view",
+            [
+                ((), 403),
+                (("developer",), 403),
+                (("package_admin",), 200),
+                (("admin",), 403),
+            ],
+        )
 
     def test_on_model_create(self):
         self.assertEqual(len(db.session.execute(db.select(Package)).scalars().all()), 0)
@@ -56,24 +50,17 @@ class PackageTestCase(BaseTestCase):
 
 
 class ScreenshotTestCase(BaseTestCase):
-    def test_anonymous(self):
-        self.assert403(self.client.get(url_for("screenshot.index_view")))
-
-    def test_user(self):
-        with self.logged_user():
-            self.assert403(self.client.get(url_for("screenshot.index_view")))
-
-    def test_developer(self):
-        with self.logged_user("developer"):
-            self.assert403(self.client.get(url_for("screenshot.index_view")))
-
-    def test_package_admin(self):
-        with self.logged_user("package_admin"):
-            self.assert200(self.client.get(url_for("screenshot.index_view")))
-
-    def test_admin(self):
-        with self.logged_user("admin"):
-            self.assert403(self.client.get(url_for("screenshot.index_view")))
+    def test_access_matrix(self):
+        assert_view_access(
+            self,
+            "screenshot.index_view",
+            [
+                ((), 403),
+                (("developer",), 403),
+                (("package_admin",), 200),
+                (("admin",), 403),
+            ],
+        )
 
     def test_create(self):
         package = PackageFactory(add_screenshot=False)
@@ -121,21 +108,18 @@ class IndexTestCase(BaseTestCase):
         self.assert302(response)
         self.assertRedirectsTo(response, url_for("security.login"))
 
-    def test_user(self):
-        with self.logged_user():
-            self.assert403(self.client.get(url_for("admin.index")))
-
-    def test_developer(self):
-        with self.logged_user("developer"):
-            self.assert200(self.client.get(url_for("admin.index")))
-
-    def test_package_admin(self):
-        with self.logged_user("package_admin"):
-            self.assert200(self.client.get(url_for("admin.index")))
-
-    def test_admin(self):
-        with self.logged_user("admin"):
-            self.assert200(self.client.get(url_for("admin.index")))
+    def test_access_matrix(self):
+        assert_view_access(
+            self,
+            "admin.index",
+            [
+                ((), 403),
+                (("developer",), 200),
+                (("package_admin",), 200),
+                (("admin",), 200),
+            ],
+            anonymous_status=None,
+        )
 
     def test_renders_download_charts(self):
         """The index charts aggregate real download stats for privileged users."""
