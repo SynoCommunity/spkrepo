@@ -34,8 +34,10 @@ PROBE = (
     "module",
     [
         "domain",
+        "domain.browsing",
         "domain.catalog",
         "domain.downloads",
+        "domain.registration",
         "domain.shared_kernel",
         "domain.spk",
         "domain.upload",

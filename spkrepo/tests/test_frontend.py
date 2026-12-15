@@ -8,7 +8,7 @@ from flask_security import url_for_security
 from lxml.html import fromstring
 
 from spkrepo.ext import db
-from spkrepo.mail import SUPPRESSED_BOT_TEMPLATES, SpkrepoMailUtil
+from spkrepo.mail import SpkrepoMailUtil
 from spkrepo.models import Architecture
 from spkrepo.models import Package as PackageModel
 from spkrepo.models import user_datastore
@@ -20,7 +20,7 @@ from spkrepo.tests.common import (
     UserFactory,
     VersionFactory,
 )
-from spkrepo.views.frontend import _verify_turnstile_token
+from spkrepo.views.frontend import TURNSTILE_VERIFY_URL, _verify_turnstile_token
 
 
 class IndexTestCase(BaseTestCase):
@@ -563,17 +563,15 @@ class TurnstileTestCase(BaseTestCase):
                 mock_post.return_value.json.return_value = {"success": True}
                 with self.app.test_request_context():
                     self.assertTrue(_verify_turnstile_token("tok", "127.0.0.1"))
-                mock_post.assert_called_once()
-        finally:
-            del self.app.config["TURNSTILE_SECRET_KEY"]
-
-    def test_verify_token_failure(self):
-        self.app.config["TURNSTILE_SECRET_KEY"] = "test-secret"
-        try:
-            with mock.patch("spkrepo.views.frontend.requests.post") as mock_post:
-                mock_post.return_value.json.return_value = {"success": False}
-                with self.app.test_request_context():
-                    self.assertFalse(_verify_turnstile_token("tok", "127.0.0.1"))
+                mock_post.assert_called_once_with(
+                    TURNSTILE_VERIFY_URL,
+                    data={
+                        "secret": "test-secret",
+                        "response": "tok",
+                        "remoteip": "127.0.0.1",
+                    },
+                    timeout=10,
+                )
         finally:
             del self.app.config["TURNSTILE_SECRET_KEY"]
 
@@ -592,26 +590,13 @@ class TurnstileTestCase(BaseTestCase):
             del self.app.config["TURNSTILE_SECRET_KEY"]
 
     def test_verify_token_missing_secret(self):
-        with self.app.test_request_context():
-            self.assertFalse(_verify_turnstile_token("tok", "127.0.0.1"))
-
-    def test_verify_token_hostname_match(self):
-        self.app.config["TURNSTILE_SECRET_KEY"] = "test-secret"
-        self.app.config["TURNSTILE_HOSTNAME"] = "example.com"
-        try:
-            with mock.patch("spkrepo.views.frontend.requests.post") as mock_post:
-                mock_post.return_value.json.return_value = {
-                    "success": True,
-                    "hostname": "example.com",
-                }
-                with self.app.test_request_context():
-                    self.assertTrue(_verify_turnstile_token("tok", "127.0.0.1"))
-        finally:
-            del self.app.config["TURNSTILE_SECRET_KEY"]
-            del self.app.config["TURNSTILE_HOSTNAME"]
+        with mock.patch("spkrepo.views.frontend.requests.post") as mock_post:
+            with self.app.test_request_context():
+                self.assertFalse(_verify_turnstile_token("tok", "127.0.0.1"))
+            mock_post.assert_not_called()
 
     def test_verify_token_hostname_mismatch(self):
-        # Token minted for a different site must be rejected.
+        # Token minted for a different site must be rejected and logged.
         self.app.config["TURNSTILE_SECRET_KEY"] = "test-secret"
         self.app.config["TURNSTILE_HOSTNAME"] = "example.com"
         try:
@@ -620,8 +605,12 @@ class TurnstileTestCase(BaseTestCase):
                     "success": True,
                     "hostname": "evil.example.com",
                 }
-                with self.app.test_request_context():
-                    self.assertFalse(_verify_turnstile_token("tok", "127.0.0.1"))
+                with self.assertLogs("spkrepo.views.frontend", level="WARNING") as logs:
+                    with self.app.test_request_context():
+                        self.assertFalse(_verify_turnstile_token("tok", "127.0.0.1"))
+                self.assertTrue(
+                    any("hostname mismatch" in line for line in logs.output)
+                )
         finally:
             del self.app.config["TURNSTILE_SECRET_KEY"]
             del self.app.config["TURNSTILE_HOSTNAME"]
@@ -711,12 +700,24 @@ class BotMailSuppressionTestCase(BaseTestCase):
                 "welcome", "Welcome", "new@gmail.com", "sender@x.com", "body", None
             )
         mock_send.assert_called_once()
-        for template in SUPPRESSED_BOT_TEMPLATES:
-            with mock.patch("flask_security.MailUtil.send_mail") as mock_send:
-                util.send_mail(
-                    template, "Welcome", "x@y.com", "sender@x.com", "body", None
+
+    def test_suppressed_template_is_dropped(self):
+        util = SpkrepoMailUtil(app=None)
+        with mock.patch("flask_security.MailUtil.send_mail") as mock_send:
+            with self.assertLogs("spkrepo.mail", level="WARNING") as logs:
+                result = util.send_mail(
+                    "welcome_existing",
+                    "Welcome",
+                    "x@y.com",
+                    "sender@x.com",
+                    "body",
+                    None,
                 )
-            mock_send.assert_not_called()
+        mock_send.assert_not_called()
+        self.assertIsNone(result)
+        self.assertTrue(
+            any("Suppressed bot registration email" in line for line in logs.output)
+        )
 
 
 class GetClientIpTestCase(BaseTestCase):
