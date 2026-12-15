@@ -88,18 +88,12 @@ class PackagesTestCase(BaseTestCase):
         self.assertEqual(
             set(inserted_build.version.icons.keys()), set(build.version.icons.keys())
         )
-        self.assertEqual(
-            inserted_build.version.install_wizard, build.version.install_wizard
-        )
-        self.assertEqual(
-            inserted_build.version.upgrade_wizard, build.version.upgrade_wizard
-        )
-        # api.py defaults version_startable=True when INFO omits the startable key,
-        # so a factory build with startable=None should be inserted as startable=True.
-        expected_startable = (
-            True if build.version.startable is None else build.version.startable
-        )
-        self.assertEqual(inserted_build.version.startable, expected_startable)
+        self.assertEqual(inserted_build.install_wizard, build.install_wizard)
+        self.assertEqual(inserted_build.upgrade_wizard, build.upgrade_wizard)
+        # The SPK path defaults startable=True when INFO omits the key, so a
+        # factory build with startable=None is inserted as startable=True.
+        expected_startable = True if build.startable is None else build.startable
+        self.assertEqual(inserted_build.startable, expected_startable)
         self.assertEqual(inserted_build.version.license, build.version.license)
 
         # manifest
@@ -374,9 +368,9 @@ class PackagesTestCase(BaseTestCase):
         db.session.commit()
 
         build = BuildFactory.build(
-            version__install_wizard=True,
-            version__upgrade_wizard=True,
-            version__startable=False,
+            install_wizard=True,
+            upgrade_wizard=True,
+            startable=False,
         )
         with create_spk(build) as spk:
             self.assert201(
@@ -654,6 +648,57 @@ class PackagesTestCase(BaseTestCase):
                     data=spk.read(),
                 )
             )
+
+    def test_post_existing_version_different_wizard_startable_allowed(self):
+        # Wizards/startability are per-build: same-arch DSM 6 and DSM 7
+        # variants of one version may differ (e.g. openssh's install guard).
+        user = UserFactory(roles=[Role.find("developer"), Role.find("package_admin")])
+        db.session.commit()
+
+        build = BuildFactory.build(
+            version__upstream_version="1.0.0",
+            architectures=[Architecture.find("88f6281", syno=True)],
+            firmware_min=Firmware.find(23739),
+            install_wizard=False,
+            upgrade_wizard=False,
+            startable=True,
+        )
+        with create_spk(build) as spk:
+            self.assert201(
+                self.client.post(
+                    url_for("api.packages"),
+                    headers=authorization_header(user),
+                    data=spk.read(),
+                )
+            )
+
+        new_build = BuildFactory.build(
+            version=build.version,
+            architectures=[Architecture.find("88f6281", syno=True)],
+            firmware_min=Firmware.find(42661),
+            install_wizard=True,
+            upgrade_wizard=True,
+            startable=False,
+        )
+        with create_spk(new_build) as spk:
+            self.assert201(
+                self.client.post(
+                    url_for("api.packages"),
+                    headers=authorization_header(user),
+                    data=spk.read(),
+                )
+            )
+
+        builds = (
+            db.session.execute(db.select(Build).order_by(Build.id))
+            .scalars()
+            .unique()
+            .all()
+        )
+        self.assertEqual(
+            [(b.install_wizard, b.upgrade_wizard, b.startable) for b in builds],
+            [(False, False, True), (True, True, False)],
+        )
 
     def test_post_201_response_body(self):
         # The 201 response body must contain package, version, firmware, architectures.

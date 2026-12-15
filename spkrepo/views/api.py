@@ -178,7 +178,10 @@ class Packages(Resource):
             package = Package(name=spk.info["package"], author=current_user)
 
         # Version (shared writer; pure parsing in domain.shared_kernel)
-        from ..adapters.persistence import assign_version_common_fields
+        from ..adapters.persistence import (
+            assign_build_flags,
+            assign_version_common_fields,
+        )
         from ..adapters.repositories import (
             resolve_displayname_languages as _resolve_names,
         )
@@ -269,6 +272,7 @@ class Packages(Resource):
             checksum=spk.info.get("checksum"),
             changelog=spk.info.get("changelog"),
         )
+        assign_build_flags(build, spk)
 
         from ..adapters.repositories import (
             resolve_description_languages as _resolve_desc,

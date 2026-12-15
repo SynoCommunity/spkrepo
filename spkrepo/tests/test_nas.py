@@ -48,9 +48,9 @@ class CatalogTestCase(BaseTestCase):
             (entry["qinst"], entry["qupgrade"], entry["qstart"]),
             derive_quick_flags(
                 build.version.license,
-                build.version.install_wizard,
-                build.version.upgrade_wizard,
-                build.version.startable,
+                build.install_wizard,
+                build.upgrade_wizard,
+                build.startable,
             ),
         )
         self.assertEqual(entry["deppkgs"], build.buildmanifest.dependencies)
@@ -135,10 +135,8 @@ class CatalogTestCase(BaseTestCase):
             self.assertNotIn("size", entry)
 
         # startable
-        if build.version.startable is not None:
-            self.assertEqual(
-                entry["startable"], "yes" if build.version.startable else "no"
-            )
+        if build.startable is not None:
+            self.assertEqual(entry["startable"], "yes" if build.startable else "no")
         else:
             self.assertNotIn("startable", entry)
 
@@ -303,8 +301,8 @@ class CatalogTestCase(BaseTestCase):
             active=True,
             version__report_url=None,
             version__license=None,
-            version__install_wizard=False,
-            version__startable=False,
+            install_wizard=False,
+            startable=False,
             architectures=[Architecture.find("88f6281", syno=True)],
             firmware_min=Firmware.find(1594),
         )
@@ -622,3 +620,57 @@ class CatalogTestCase(BaseTestCase):
         # Build-level auto-generated fields (md5, link) should differ per build
         self.assertNotEqual(packages_a[0]["md5"], packages_b[0]["md5"])
         self.assertNotEqual(packages_a[0]["link"], packages_b[0]["link"])
+
+    def test_catalog_returns_per_build_quick_flags(self):
+        # Same version and arch, DSM 6.2 and DSM 7.1 builds: each device gets
+        # the flags of the build it is served.
+        version = VersionFactory(report_url=None, license=None)
+        db.session.commit()
+
+        BuildFactory.create(
+            version=version,
+            active=True,
+            install_wizard=False,
+            upgrade_wizard=False,
+            startable=True,
+            architectures=[Architecture.find("88f6281", syno=True)],
+            firmware_min=Firmware.find(23739),
+        )
+        BuildFactory.create(
+            version=version,
+            active=True,
+            install_wizard=True,
+            upgrade_wizard=True,
+            startable=False,
+            architectures=[Architecture.find("88f6281", syno=True)],
+            firmware_min=Firmware.find(42661),
+        )
+        db.session.commit()
+
+        packages_a = self._catalog_post(
+            dict(arch="88f6281", build="23739", language="enu")
+        )
+        self.assertEqual(len(packages_a), 1)
+        self.assertEqual(
+            (
+                packages_a[0]["qinst"],
+                packages_a[0]["qupgrade"],
+                packages_a[0]["qstart"],
+            ),
+            (True, True, True),
+        )
+        self.assertEqual(packages_a[0]["startable"], "yes")
+
+        packages_b = self._catalog_post(
+            dict(arch="88f6281", build="42661", language="enu")
+        )
+        self.assertEqual(len(packages_b), 1)
+        self.assertEqual(
+            (
+                packages_b[0]["qinst"],
+                packages_b[0]["qupgrade"],
+                packages_b[0]["qstart"],
+            ),
+            (False, False, False),
+        )
+        self.assertEqual(packages_b[0]["startable"], "no")
