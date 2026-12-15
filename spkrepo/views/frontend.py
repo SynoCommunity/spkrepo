@@ -28,20 +28,15 @@ from flask_wtf import FlaskForm
 from wtforms import HiddenField, StringField, SubmitField, ValidationError
 from wtforms.validators import InputRequired, Length
 
+from ..adapters.package_repository import default_descriptions as _default_descriptions
+from ..adapters.package_repository import latest_version_rows as _latest_versions_query
+from ..adapters.package_repository import list_architecture_codes
+from ..adapters.package_repository import package_detail as _package_detail_query
 from ..domain.browsing import filter_package_versions
 from ..domain.browsing import resolve_arch_filter as _resolve_arch_selection
 from ..domain.registration import turnstile_response_ok
 from ..ext import cache, db
-from ..models import (
-    Architecture,
-    Build,
-    BuildDescription,
-    DisplayName,
-    Language,
-    Package,
-    Version,
-    user_datastore,
-)
+from ..models import Architecture, user_datastore
 from ..net import get_client_ip
 
 frontend = Blueprint("frontend", __name__)
@@ -63,15 +58,7 @@ def get_architectures():
     noarch builds are universal so they are always included in filtered
     results, but noarch itself is not a device architecture to select.
     """
-    return (
-        db.session.execute(
-            db.select(Architecture.code)
-            .where(Architecture.code != "noarch")
-            .order_by(Architecture.code)
-        )
-        .scalars()
-        .all()
-    )
+    return list_architecture_codes()
 
 
 def _resolve_arch_filter():
@@ -197,96 +184,6 @@ def packages():
     )
 
 
-def _default_descriptions(version_ids):
-    """Map version id -> the enu description of its first build.
-
-    One small query instead of eager-loading every build and every
-    description for the whole page (which dominated the packages list).
-    """
-    if not version_ids:
-        return {}
-    first_build = (
-        db.select(
-            Build.version_id,
-            db.func.min(Build.id).label("build_id"),
-        )
-        .where(Build.version_id.in_(version_ids))
-        .group_by(Build.version_id)
-        .subquery()
-    )
-    rows = db.session.execute(
-        db.select(first_build.c.version_id, BuildDescription.description)
-        .join(Build, Build.id == first_build.c.build_id)
-        .join(BuildDescription, BuildDescription.build_id == Build.id)
-        .join(Language, Language.id == BuildDescription.language_id)
-        .where(Language.code == "enu")
-    ).all()
-    return dict(rows)
-
-
-def _latest_versions_query(arch_code):
-    """Latest Version per package, optionally restricted to builds for
-    arch_code (universal noarch builds always count).
-
-    Returns plain dicts of just the fields the template renders, so the
-    result is cheap to cache (no ORM object graph to pickle) and avoids
-    loading the full build/description collections.
-    """
-    latest_version = db.select(
-        Version.package_id, db.func.max(Version.version).label("latest_version")
-    ).join(Build)
-    if arch_code is not None:
-        latest_version = latest_version.join(Build.architectures).filter(
-            db.or_(
-                Architecture.code == arch_code,
-                Architecture.code == "noarch",
-            )
-        )
-    latest_version = latest_version.group_by(Version.package_id).subquery()
-    versions = (
-        db.session.execute(
-            db.select(Version)
-            .join(Version.package)
-            .options(
-                db.contains_eager(Version.package).joinedload(Package.download_counts),
-                db.contains_eager(Version.package).undefer(Package.has_active_builds),
-                db.selectinload(Version.icons),
-                db.selectinload(Version.displaynames).joinedload(DisplayName.language),
-            )
-            .join(
-                latest_version,
-                db.and_(
-                    Version.package_id == latest_version.c.package_id,
-                    Version.version == latest_version.c.latest_version,
-                ),
-            )
-            .order_by(Package.name)
-        )
-        .unique()
-        .scalars()
-        .all()
-    )
-
-    descriptions = _default_descriptions([v.id for v in versions])
-    rows = []
-    for version in versions:
-        counts = version.package.download_counts
-        rows.append(
-            {
-                "name": version.package.name,
-                "displayname": version.displaynames["enu"].displayname,
-                "version_string": version.version_string,
-                "icon_path": version.icons["72"].path,
-                "description": descriptions.get(version.id, ""),
-                "recent_download_count": (
-                    counts.recent_download_count if counts else 0
-                ),
-                "archived": not version.package.has_active_builds,
-            }
-        )
-    return rows
-
-
 @cache.memoize(timeout=PACKAGES_CACHE_TIMEOUT)
 def _packages_for_arch(arch_code):
     """Memoized packages-list rows for ``arch_code`` (None = all).
@@ -305,34 +202,6 @@ def invalidate_packages_cache():
     activation state changes.
     """
     cache.delete_memoized(_packages_for_arch)
-
-
-def _package_detail_query(name):
-    """Load one package with everything the detail page renders.
-
-    Builds are loaded (the page lists them), but their descriptions are
-    not: only the default (enu) description of each version's first build
-    is shown, fetched separately via _default_descriptions.
-    """
-    return (
-        db.session.execute(
-            db.select(Package)
-            .filter_by(name=name)
-            .options(
-                db.joinedload(Package.download_counts),
-                db.undefer(Package.has_active_builds),
-                db.selectinload(Package.screenshots),
-                db.selectinload(Package.versions).selectinload(Version.icons),
-                db.selectinload(Package.versions)
-                .selectinload(Version.displaynames)
-                .joinedload(DisplayName.language),
-                db.selectinload(Package.versions).selectinload(Version.builds),
-            )
-        )
-        .unique()
-        .scalars()
-        .first()
-    )
 
 
 @frontend.route("/package/<name>")

@@ -8,10 +8,9 @@ use cases in :mod:`spkrepo.application.tasks`, and apply Celery retry policy.
 from flask import current_app
 
 from .. import storage
-from ..adapters.task_files import LocalTaskFiles
-from ..adapters.task_store import SqlAlchemyBuildTaskStore
 from ..application import tasks as task_services
 from ..application.tasks import TaskOutcome
+from ..composition import task_adapters
 from ..ext import celery, db
 from .frontend import invalidate_packages_cache
 from .nas import clear_catalog_cache
@@ -27,12 +26,8 @@ class _FlaskCacheInvalidator:
         clear_catalog_cache()
 
 
-def _store():
-    return SqlAlchemyBuildTaskStore(db.session)
-
-
-def _files():
-    return LocalTaskFiles(current_app.config["DATA_PATH"])
+def _adapters():
+    return task_adapters(db.session, current_app.config["DATA_PATH"])
 
 
 def _cache():
@@ -62,11 +57,12 @@ def resync_build_metadata(self, build_id, build_label):
     against siblings.
     """
     try:
+        store, files = _adapters()
         outcome = task_services.resync_build_metadata(
             build_id,
             build_label,
-            store=_store(),
-            files=_files(),
+            store=store,
+            files=files,
             cache=_cache(),
         )
     except Exception as exc:
@@ -78,11 +74,12 @@ def resync_build_metadata(self, build_id, build_label):
 def resync_build_file(self, build_id, build_label):
     """Recalculate md5 and size from sidecar or local file."""
     try:
+        store, files = _adapters()
         outcome = task_services.resync_build_file(
             build_id,
             build_label,
-            store=_store(),
-            files=_files(),
+            store=store,
+            files=files,
             cache=_cache(),
         )
     except Exception as exc:
@@ -103,11 +100,12 @@ def upload_to_storage(self, build_id, build_label):
     build path and cannot exceed the filesystem's per-name length limit.
     ``io.open`` keeps the usual umask-based permissions.
     """
+    store, files = _adapters()
     outcome = task_services.upload_to_storage(
         build_id,
         build_label,
-        store=_store(),
-        files=_files(),
+        store=store,
+        files=files,
         storage=storage,
         cdn=storage,
     )
@@ -118,11 +116,12 @@ def upload_to_storage(self, build_id, build_label):
 def rehome_from_storage(self, build_id, build_label):
     """Download a build from Object Storage back to local disk for editing."""
     try:
+        store, files = _adapters()
         outcome = task_services.rehome_from_storage(
             build_id,
             build_label,
-            store=_store(),
-            files=_files(),
+            store=store,
+            files=files,
             storage=storage,
             cdn=storage,
             cache=_cache(),
