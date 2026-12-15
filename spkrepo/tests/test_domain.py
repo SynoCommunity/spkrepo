@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Pure unit tests for spkrepo.domain — no app, DB, FS, or network."""
 
+import json
 from datetime import date
 from types import SimpleNamespace
 
@@ -774,6 +775,47 @@ class TestDownloads:
         assert rows[0]["build_id"] is None
         assert rows[0]["target_noarch"] is False
         assert rows[0]["download_source"] == "catalog"
+
+    def test_iter_log_records_skips_bad_lines(self):
+        valid = {"url": "/p/1.spk", "response_status": 200}
+        lines = [
+            json.dumps(valid).encode(),
+            b"  ",
+            b"not-json",
+            b"\xff",
+            b"123",
+            "   " + json.dumps({"a": 1}) + "  ",
+        ]
+        assert list(downloads.iter_log_records(lines)) == [valid, {"a": 1}]
+
+    def test_normalize_download_clears_manual_dimensions(self):
+        today = date(2020, 1, 1)
+        assert downloads.normalize_download(
+            {"url": "/p/1.spk", "arch": "88f6281", "build": "1594"}, today=today
+        ) == ("p/1.spk", "88f6281", 1594, today, None, False, "catalog")
+        # Partial device context (arch without build) is still manual: clear both.
+        assert downloads.normalize_download(
+            {"url": "/p/1.spk?x=1", "arch": "88f6281"}, today=today
+        ) == ("p/1.spk", None, None, today, None, False, "manual")
+
+    def test_iter_downloads_filters_and_normalises(self):
+        today = date(2020, 1, 1)
+        lines = [
+            json.dumps(
+                {
+                    "url": "/p/1.spk",
+                    "response_status": 200,
+                    "arch": "88f6281",
+                    "build": "1594",
+                }
+            ),
+            json.dumps({"url": "/p/1.spk", "response_status": 404}),
+            b"garbage",
+        ]
+        assert list(downloads.iter_downloads(lines, today=today)) == [
+            ("p/1.spk", "88f6281", 1594, today, None, False, "catalog")
+        ]
+        assert list(downloads.iter_downloads([], today=today)) == []
 
 
 class TestStoragePolicy:
