@@ -33,9 +33,7 @@ def shape_package_chart(package_names, rows, palette=CHART_PALETTE):
     package_names = list(package_names)
     rows = list(rows)
     versions = sorted({version for _, version, _ in rows})
-    colors = {
-        version: palette[i % len(palette)] for i, version in enumerate(versions)
-    }
+    colors = {version: palette[i % len(palette)] for i, version in enumerate(versions)}
     data = {version: [0] * len(package_names) for version in versions}
     name_index = {name: index for index, name in enumerate(package_names)}
     for name, version, count in rows:
