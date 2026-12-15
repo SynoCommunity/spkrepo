@@ -28,6 +28,9 @@ from flask_wtf import FlaskForm
 from wtforms import HiddenField, StringField, SubmitField, ValidationError
 from wtforms.validators import InputRequired, Length
 
+from ..domain.browsing import filter_package_versions
+from ..domain.browsing import resolve_arch_filter as _resolve_arch_selection
+from ..domain.registration import turnstile_response_ok
 from ..ext import cache, db
 from ..models import (
     Architecture,
@@ -37,7 +40,6 @@ from ..models import (
     Language,
     Package,
     Version,
-    group_builds_per_dsm,
     user_datastore,
 )
 from ..net import get_client_ip
@@ -73,29 +75,19 @@ def get_architectures():
 
 
 def _resolve_arch_filter():
-    """Resolve the requested architecture filter.
+    """Resolve the requested architecture filter from query/cookie.
 
-    Returns (arch_code or None, clear_cookie bool). An explicit ?arch=
-    query param wins over the cookie; unknown codes abort with 404.
+    Unknown query values abort with 404; pure resolution lives in
+    :func:`spkrepo.domain.browsing.resolve_arch_filter`.
     """
-    from ..domain.shared_kernel import translate_arch_from_syno as _from_syno
-
-    param = request.args.get("arch")
-    if param is not None:
-        if param in ("", "all"):
-            return None, True
-        # Accept Synology DSM/SRM spellings (e.g. 88f6281); canonical map is
-        # owned by spkrepo.domain.shared_kernel.
-        param = _from_syno(param)
-        if Architecture.find(param) is None:
-            abort(404)
-        return param, False
-    cookie = request.cookies.get(ARCH_COOKIE)
-    if cookie and cookie not in ("", "all"):
-        cookie = _from_syno(cookie)
-        if Architecture.find(cookie) is not None:
-            return cookie, False
-    return None, False
+    try:
+        return _resolve_arch_selection(
+            request.args.get("arch"),
+            request.cookies.get(ARCH_COOKIE),
+            lambda code: Architecture.find(code) is not None,
+        )
+    except ValueError:
+        abort(404)
 
 
 def _arch_response(template, param_present, clear_cookie, selected_arch, **context):
@@ -358,32 +350,11 @@ def package(name):
     if pkg is None or not pkg.versions:
         abort(404)
     descriptions = _default_descriptions([v.id for v in pkg.versions])
-    display_versions = None
-    version_build_groups = None
-    header_version = pkg.versions[-1]
-    if selected_arch is not None:
-        wanted = {selected_arch, "noarch"}
-        display_versions = [
-            version
-            for version in pkg.versions
-            if any(
-                {a.code for a in build.architectures} & wanted
-                for build in version.builds
-            )
-        ]
-        if not display_versions:
-            abort(404)
-        version_build_groups = {
-            version.id: group_builds_per_dsm(
-                [
-                    build
-                    for build in version.builds
-                    if {a.code for a in build.architectures} & wanted
-                ]
-            )
-            for version in display_versions
-        }
-        header_version = display_versions[-1]
+    display_versions, version_build_groups, header_version = filter_package_versions(
+        pkg.versions, selected_arch
+    )
+    if display_versions is not None and not display_versions:
+        abort(404)
     return _arch_response(
         "frontend/package.html",
         param_present,
@@ -446,17 +417,16 @@ def _verify_turnstile_token(token, remote_ip):
             timeout=10,
         )
         result = response.json()
-        if not result.get("success", False):
-            return False
         expected_hostname = current_app.config.get("TURNSTILE_HOSTNAME")
-        if expected_hostname and result.get("hostname") != expected_hostname:
+        if turnstile_response_ok(result, expected_hostname):
+            return True
+        if result.get("success", False) and expected_hostname:
             logger.warning(
                 "Turnstile hostname mismatch: expected %r, got %r",
                 expected_hostname,
                 result.get("hostname"),
             )
-            return False
-        return True
+        return False
     except Exception:
         logger.exception("Turnstile verification request failed")
         return False
