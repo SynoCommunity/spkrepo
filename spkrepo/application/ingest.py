@@ -9,11 +9,7 @@ store; pure parsing, normalisation, counting and row shaping live in
 import logging
 from typing import Protocol
 
-from ..domain.downloads import (
-    aggregate_parsed,
-    build_upsert_rows,
-    iter_downloads,
-)
+from ..domain.downloads import aggregate_parsed, build_upsert_rows, iter_downloads
 
 logger = logging.getLogger(__name__)
 
