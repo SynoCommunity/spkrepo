@@ -1355,7 +1355,6 @@ class VersionView(
         "version",
         "upstream_version",
         "beta",
-        "startable",
         "all_builds_active",
         "all_builds_uploaded",
         "total_size",
@@ -1370,9 +1369,6 @@ class VersionView(
         "distributor_url",
         "maintainer",
         "maintainer_url",
-        "install_wizard",
-        "upgrade_wizard",
-        "startable",
         "license",
         "insert_date",
         "download_count",
@@ -1388,7 +1384,7 @@ class VersionView(
             "maintainer",
             "maintainer_url",
         ),
-        "Features": ("install_wizard", "upgrade_wizard", "startable", "license"),
+        "License": ("license",),
         "Date": ("insert_date",),
         "Analytics": (
             "download_count",
@@ -1402,8 +1398,6 @@ class VersionView(
         "dependencies": "Dependencies",
         "all_builds_active": "All Active",
         "all_builds_uploaded": "All Uploaded",
-        "install_wizard": "Install Wizard",
-        "upgrade_wizard": "Upgrade Wizard",
         "total_size": "Total Size",
         "download_count": "Downloads",
         "recent_download_count": "Downloads (90d)",
@@ -1414,7 +1408,6 @@ class VersionView(
         "upstream_version",
         "version",
         "beta",
-        "startable",
         "all_builds_active",
         "all_builds_uploaded",
     )
@@ -1426,7 +1419,6 @@ class VersionView(
         ("insert_date", "insert_date"),
         ("all_builds_active", "all_builds_active"),
         ("all_builds_uploaded", "all_builds_uploaded"),
-        ("startable", "startable"),
         ("total_size", "total_size"),
     )
     column_formatters = {
@@ -1435,7 +1427,6 @@ class VersionView(
         ),
         "all_builds_active": _bool_formatter,
         "all_builds_uploaded": _bool_formatter,
-        "startable": _bool_formatter,
         "beta": _bool_formatter,
         "total_size": lambda v, c, m, p: (
             f"{m.total_size / 1024 / 1024:.1f} MB" if m.total_size else None
@@ -1443,10 +1434,7 @@ class VersionView(
     }
     column_formatters_detail = {
         "insert_date": lambda v, c, m, p: m.insert_date.strftime("%Y-%m-%d %H:%M:%S"),
-        "install_wizard": _bool_formatter,
-        "upgrade_wizard": _bool_formatter,
         "all_builds_uploaded": _bool_formatter,
-        "startable": _bool_formatter,
         "license": _truncate_formatter,
         "download_count": _count_formatter,
         "recent_download_count": _count_formatter,
@@ -1518,6 +1506,8 @@ class BuildView(
         "size": "Package Size",
         "checksum": "Application Checksum",
         "md5": "Package Checksum",
+        "install_wizard": "Install Wizard",
+        "upgrade_wizard": "Upgrade Wizard",
     }
     column_filters = (
         "version.package.name",
@@ -1560,6 +1550,9 @@ class BuildView(
         "md5",
         "checksum",
         "changelog",
+        "install_wizard",
+        "upgrade_wizard",
+        "startable",
         "signed",
         "active",
         "storage",
@@ -1570,6 +1563,7 @@ class BuildView(
         "Targets": ("architectures", "firmware_min", "firmware_max"),
         "People": ("publisher",),
         "File": ("path", "size", "md5", "checksum", "changelog"),
+        "Features": ("install_wizard", "upgrade_wizard", "startable"),
         "Status": ("signed", "active", "storage"),
         "Date": ("insert_date",),
     }
@@ -1581,6 +1575,9 @@ class BuildView(
         "storage": _storage_formatter,
         "signed": _bool_formatter,
         "active": _bool_formatter,
+        "install_wizard": _bool_formatter,
+        "upgrade_wizard": _bool_formatter,
+        "startable": _bool_formatter,
     }
     column_default_sort = (Build.insert_date, True)
 

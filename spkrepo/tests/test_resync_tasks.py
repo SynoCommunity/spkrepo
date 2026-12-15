@@ -59,6 +59,29 @@ class ResyncBuildMetadataTaskTestCase(BaseTestCase):
         )
         self.assertEqual(refreshed.md5, original_md5)
 
+    def test_success_restores_build_flags(self):
+        build = BuildFactory(
+            install_wizard=True,
+            upgrade_wizard=True,
+            startable=False,
+        )
+        db.session.commit()
+
+        # Corrupt per-build flags in DB; resync must restore them from the SPK.
+        build.install_wizard = False
+        build.upgrade_wizard = False
+        build.startable = True
+        db.session.commit()
+
+        result = resync_build_metadata(build.id, str(build))
+
+        self.assertEqual(result["status"], "ok", result.get("error"))
+        db.session.expire_all()
+        refreshed = db.session.get(Build, build.id)
+        self.assertTrue(refreshed.install_wizard)
+        self.assertTrue(refreshed.upgrade_wizard)
+        self.assertFalse(refreshed.startable)
+
     def test_skipped_when_build_not_found(self):
         result = resync_build_metadata(999999, "nonexistent")
         self.assertEqual(result["status"], "skipped")
@@ -100,6 +123,27 @@ class ResyncBuildMetadataTaskTestCase(BaseTestCase):
             db.session.get(Build, build1.id).version.displaynames["enu"].displayname,
             existing_displayname,
         )
+
+    def test_siblings_differing_in_build_flags_resync_ok(self):
+        """Wizards/startable are per-build; sibling differences must not abort."""
+        build1 = BuildFactory(
+            architectures=[Architecture.find("88f628x")],
+            install_wizard=False,
+            upgrade_wizard=False,
+            startable=True,
+        )
+        BuildFactory(
+            version=build1.version,
+            architectures=[Architecture.find("cedarview")],
+            install_wizard=True,
+            upgrade_wizard=True,
+            startable=False,
+        )
+        db.session.commit()
+
+        result = resync_build_metadata(build1.id, str(build1))
+
+        self.assertEqual(result["status"], "ok", result.get("error"))
 
     def test_error_on_missing_spk_file(self):
         build = BuildFactory()

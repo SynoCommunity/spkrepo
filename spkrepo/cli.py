@@ -79,22 +79,22 @@ def populate_db():
                 upstream_version="12.0",
                 version=10,
                 report_url=None,
-                install_wizard=True,
-                upgrade_wizard=False,
             ),
             VersionFactory(
                 package=nzbget_package,
                 upstream_version="13.0",
                 version=11,
                 report_url=None,
-                install_wizard=True,
-                upgrade_wizard=False,
             ),
         ]
         nzbget_builds = []
         for version in nzbget_versions:
             builds = BuildFactory.create_batch(
-                2, version=version, active=True, buildmanifest=False
+                2,
+                version=version,
+                active=True,
+                buildmanifest=False,
+                install_wizard=True,
             )
             nzbget_builds.extend(builds)
 
@@ -106,18 +106,12 @@ def populate_db():
                 upstream_version="20140528",
                 version=3,
                 report_url=None,
-                install_wizard=False,
-                upgrade_wizard=False,
-                startable=True,
             ),
             VersionFactory(
                 package=sickbeard_package,
                 upstream_version="20140702",
                 version=4,
                 report_url=None,
-                install_wizard=False,
-                upgrade_wizard=False,
-                startable=True,
             ),
         ]
         sickbeard_builds = []
@@ -128,6 +122,7 @@ def populate_db():
                     architectures=[Architecture.find("noarch")],
                     active=True,
                     buildmanifest=False,
+                    startable=True,
                 )
             )
             attach_manifest(sickbeard_builds[-1], dependencies="git")
@@ -140,24 +135,22 @@ def populate_db():
                 upstream_version="1.8.4",
                 version=3,
                 report_url=None,
-                install_wizard=False,
-                upgrade_wizard=False,
-                startable=False,
             ),
             VersionFactory(
                 package=git_package,
                 upstream_version="2.1.2",
                 version=4,
                 report_url=None,
-                install_wizard=False,
-                upgrade_wizard=False,
-                startable=False,
             ),
         ]
         git_builds = []
         for version in git_versions:
             builds = BuildFactory.create_batch(
-                3, version=version, active=True, buildmanifest=False
+                3,
+                version=version,
+                active=True,
+                buildmanifest=False,
+                startable=False,
             )
             git_builds.extend(builds)
 
@@ -169,32 +162,27 @@ def populate_db():
                 upstream_version="3.2.2",
                 version=9,
                 report_url=None,
-                install_wizard=False,
-                upgrade_wizard=False,
-                startable=True,
             ),
             VersionFactory(
                 package=bitlbee_package,
                 upstream_version="3.2.3",
                 version=10,
                 report_url=None,
-                install_wizard=False,
-                upgrade_wizard=False,
-                startable=True,
             ),
             VersionFactory(
                 package=bitlbee_package,
                 upstream_version="3.3.0",
                 version=11,
-                install_wizard=False,
-                upgrade_wizard=False,
-                startable=True,
             ),
         ]
         bitlbee_builds = []
         for version in bitlbee_versions:
             builds = BuildFactory.create_batch(
-                3, version=version, active=True, buildmanifest=False
+                3,
+                version=version,
+                active=True,
+                buildmanifest=False,
+                startable=True,
             )
             bitlbee_builds.extend(builds)
     db.session.commit()

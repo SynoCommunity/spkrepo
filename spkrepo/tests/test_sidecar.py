@@ -36,9 +36,9 @@ class ApplySidecarToDBTestCase(BaseTestCase):
         db.session.expire_all()
         refreshed = db.session.get(Build, build.id)
         assert refreshed.version.upstream_version == "1.2.3"
-        assert refreshed.version.install_wizard is True
-        assert refreshed.version.upgrade_wizard is False
-        assert refreshed.version.startable is True
+        assert refreshed.install_wizard is True
+        assert refreshed.upgrade_wizard is False
+        assert refreshed.startable is True
         assert refreshed.version.license == "MIT"
         assert refreshed.changelog == "Initial release"
         assert refreshed.checksum == "abc123"

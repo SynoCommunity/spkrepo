@@ -192,9 +192,6 @@ class VersionFactory(SQLAlchemyModelFactory):
     distributor_url = factory.LazyAttribute(lambda x: fake.url())
     maintainer = factory.LazyAttribute(lambda x: fake.name())
     maintainer_url = factory.LazyAttribute(lambda x: fake.url())
-    install_wizard = False
-    upgrade_wizard = False
-    startable = None
     license = factory.LazyAttribute(lambda x: fake.text())
     service_dependencies = factory.LazyAttribute(
         lambda x: [
@@ -248,6 +245,9 @@ class BuildFactory(SQLAlchemyModelFactory):
     )
     firmware_max = None
     changelog = factory.LazyAttribute(lambda x: fake.sentence())
+    install_wizard = False
+    upgrade_wizard = False
+    startable = None
     architectures = factory.LazyAttribute(
         lambda x: [
             random.choice(
@@ -528,8 +528,8 @@ def create_info(build):
         info["install_dep_services"] = " ".join(
             s.code for s in build.version.service_dependencies
         )
-    if build.version.startable is not None:
-        info["startable"] = "yes" if build.version.startable else "no"
+    if build.startable is not None:
+        info["startable"] = "yes" if build.startable else "no"
     for language, displayname in build.version.displaynames.items():
         info[f"displayname_{language}"] = displayname.displayname
     for language, description in build.descriptions.items():
@@ -725,9 +725,9 @@ def create_spk(
 
     # wizards
     wizards = []
-    if build.version.install_wizard:
+    if build.install_wizard:
         wizards.append("install")
-    if build.version.upgrade_wizard:
+    if build.upgrade_wizard:
         wizards.append("upgrade")
     if wizards:
         wizard_folder_tarinfo = tarfile.TarInfo("WIZARD_UIFILES")

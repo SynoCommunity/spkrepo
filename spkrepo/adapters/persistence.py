@@ -2,8 +2,9 @@
 """Persistence writers: apply SPK/sidecar metadata to ORM rows and files.
 
 Shared version-field logic lives in
-:func:`spkrepo.adapters.persistence.assign_version_common_fields`, used by
-both the upload and resync paths.
+:func:`spkrepo.adapters.persistence.assign_version_common_fields` and shared
+per-build flag logic in :func:`spkrepo.adapters.persistence.assign_build_flags`,
+used by both the upload and resync paths.
 """
 
 import os
@@ -17,17 +18,16 @@ from .repositories import resolve_architectures, resolve_firmware, resolve_servi
 def assign_version_common_fields(version, spk) -> None:
     """Single-owner writer for version-level fields shared by upload/resync.
 
-    Assigns upstream_version, report/distributor/maintainer URLs, wizards,
-    startable (via domain), license and service dependencies. Localized
-    displaynames/descriptions are deliberately *not* touched here: their
-    create-vs-clear semantics differ between the upload and resync paths, so
-    each caller assigns them itself.
+    Assigns upstream_version, report/distributor/maintainer URLs, license and
+    service dependencies. Per-build flags (wizards, startable) are written by
+    :func:`assign_build_flags`. Localized displaynames/descriptions
+    are deliberately *not* touched here: their create-vs-clear semantics
+    differ between the upload and resync paths, so each caller assigns them
+    itself.
     """
-    from ..domain.shared_kernel import derive_startable as _startable
     from ..domain.shared_kernel import parse_version as _parse_version
 
     info = spk.info if hasattr(spk, "info") else spk
-    wizards = getattr(spk, "wizards", set())
     upstream, _ = _parse_version(info.get("version", ""))
     version.upstream_version = upstream
     version.report_url = info.get("report_url")
@@ -35,11 +35,18 @@ def assign_version_common_fields(version, spk) -> None:
     version.distributor_url = info.get("distributor_url")
     version.maintainer = info.get("maintainer")
     version.maintainer_url = info.get("maintainer_url")
-    version.install_wizard = "install" in wizards
-    version.upgrade_wizard = "upgrade" in wizards
-    version.startable = _startable(info)
     version.license = getattr(spk, "license", info.get("license"))
     version.service_dependencies = resolve_services(info.get("install_dep_services"))
+
+
+def assign_build_flags(build, spk) -> None:
+    """Single-owner writer for per-build SPK flags shared by upload/resync."""
+    from ..domain.versions import extract_build_flags
+
+    flags = extract_build_flags(spk)
+    build.install_wizard = flags["install_wizard"]
+    build.upgrade_wizard = flags["upgrade_wizard"]
+    build.startable = flags["startable"]
 
 
 def apply_info_from_spk(session, build, spk, md5_hash):
@@ -56,7 +63,8 @@ def apply_info_from_spk(session, build, spk, md5_hash):
     Version-level fields (shared across all builds of a version) are written
     unconditionally — callers must ensure consistency has already been checked
     via :func:`spkrepo.domain.versions.assert_version_metadata_matches_db`
-    before calling this.
+    before calling this. Per-build flags (wizards, startable) are written from
+    the SPK itself and may differ between builds.
 
     .. note::
         Icon files are written to disk before the database is flushed. If a
@@ -95,10 +103,11 @@ def apply_info_from_spk(session, build, spk, md5_hash):
         if version_number != build.version.version:
             raise ValueError("INFO version does not match build version")
 
-        # -- Version-level fields (shared writer; upload path converges here) --
+        # -- Shared SPK metadata (upload path converges here) --
         version = build.version
         build.changelog = info.get("changelog")
         assign_version_common_fields(version, spk)
+        assign_build_flags(build, spk)
 
         version.displaynames.clear()
         for language_code, displayname in _displaynames(info).items():
@@ -201,10 +210,10 @@ def apply_sidecar_to_db(session, build, sidecar):
     """Apply sidecar metadata to a build and its version without the SPK archive.
 
     Sidecar field ownership differs from the SPK paths by design: version
-    identity/URLs come from raw ``info``, wizard/startable/license flags
-    from task-derived values (already resolved at upload time), and
-    ``signed/storage`` mark the remote transition (sidecars only exist for
-    remote builds). Upstream parsing converges on
+    identity/URLs come from raw ``info``, license and per-build
+    wizard/startable flags from task-derived values (already resolved at
+    upload time), and ``signed/storage`` mark the remote transition (sidecars
+    only exist for remote builds). Upstream parsing converges on
     :func:`spkrepo.domain.shared_kernel.parse_upstream_lenient`.
     """
     from ..domain.shared_kernel import parse_upstream_lenient
@@ -220,11 +229,11 @@ def apply_sidecar_to_db(session, build, sidecar):
     version.distributor_url = info.get("distributor_url")
     version.maintainer = info.get("maintainer")
     version.maintainer_url = info.get("maintainer_url")
-    version.install_wizard = derived["install_wizard"]
-    version.upgrade_wizard = derived["upgrade_wizard"]
-    version.startable = derived["startable"]
     version.license = derived.get("license")
 
+    build.install_wizard = derived["install_wizard"]
+    build.upgrade_wizard = derived["upgrade_wizard"]
+    build.startable = derived["startable"]
     build.changelog = info.get("changelog")
     build.checksum = info.get("checksum")
     build.md5 = calculated["md5"]

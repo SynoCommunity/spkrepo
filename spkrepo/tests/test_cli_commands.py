@@ -66,6 +66,26 @@ class CreateAdminTestCase(BaseTestCase):
         self.assertEqual(users, 1)
 
 
+class PopulateDbTestCase(BaseTestCase):
+    def test_populate_db_creates_demo_packages(self):
+        result = _invoke(self, "populate_db")
+        self.assertEqual(result.exit_code, 0, result.output)
+        db.session.expire_all()
+        self.assertEqual(_package_count(), 4)
+
+        nzbget = Package.find("nzbget")
+        self.assertIsNotNone(nzbget)
+        nzbget_build = nzbget.versions[0].builds[0]
+        self.assertTrue(nzbget_build.install_wizard)
+        self.assertFalse(nzbget_build.upgrade_wizard)
+
+        git = Package.find("git")
+        self.assertTrue(all(not b.startable for v in git.versions for b in v.builds))
+
+        bitlbee = Package.find("bitlbee")
+        self.assertTrue(all(b.startable for v in bitlbee.versions for b in v.builds))
+
+
 class DestructiveCommandsTestCase(BaseTestCase):
     def _remote_build(self):
         package = PackageFactory()

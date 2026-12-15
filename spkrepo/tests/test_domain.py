@@ -594,23 +594,40 @@ class TestDomainGaps:
         assert m["displaynames"] == {"enu": "G"}
         assert m["upstream_version"] == "1.2.3"
         assert m["install_dep_services"] == {"a", "b"}
-        assert m["startable"] is True
-        assert (
-            _versions.extract_version_metadata(
-                _spk({"version": "1-1", "ctl_stop": False})
-            )["startable"]
-            is False
-        )
+        assert "startable" not in m
+        assert "install_wizard" not in m
         assert (
             _versions.extract_version_metadata(_spk({"version": "bad"}))[
                 "upstream_version"
             ]
             is None
         )
-        m = _versions.extract_version_metadata(
-            _spk({"version": "1-1"}, wizards={"install", "upgrade"})
+
+    def test_extract_build_flags_truth_table(self):
+        """Per-build flags are extracted separately from version metadata."""
+        import types
+
+        def _spk(info, wizards=frozenset()):
+            return types.SimpleNamespace(info=info, wizards=set(wizards), license=None)
+
+        assert _versions.extract_build_flags(_spk({"version": "1-1"})) == {
+            "install_wizard": False,
+            "upgrade_wizard": False,
+            "startable": True,
+        }
+        assert _versions.extract_build_flags(
+            _spk({"version": "1-1", "startable": False}, wizards={"install", "upgrade"})
+        ) == {
+            "install_wizard": True,
+            "upgrade_wizard": True,
+            "startable": False,
+        }
+        assert (
+            _versions.extract_build_flags(_spk({"version": "1-1", "ctl_stop": False}))[
+                "startable"
+            ]
+            is False
         )
-        assert m["install_wizard"] is True and m["upgrade_wizard"] is True
 
     def test_extract_sidecar_metadata_matches_spk_extraction(self):
         """Sidecar-derived metadata must use the same field list as the SPK
@@ -634,21 +651,14 @@ class TestDomainGaps:
         assert meta["displaynames"] == {"enu": "G"}
         assert meta["install_dep_services"] == {"a", "b"}
         assert meta["report_url"] == "http://r"
-        assert meta["install_wizard"] is True
-        assert meta["upgrade_wizard"] is False
         assert meta["license"] == "MIT"
+        assert "install_wizard" not in meta
+        assert "startable" not in meta
 
-        # Sidecar info holds raw "yes"/"no" strings; startable must come from
-        # the derived boolean, not be re-derived from those strings.
-        sidecar["info"]["startable"] = "no"
-        sidecar["derived"]["startable"] = False
-        assert _versions.extract_sidecar_metadata(sidecar)["startable"] is False
-
-        # Parity: the SPK extractor over the equivalent parsed object matches.
+        # Parity: the SPK extractor over the equivalent parsed object matches
+        # (per-build flags are intentionally excluded from version metadata).
         import types
 
-        sidecar["info"]["startable"] = None
-        sidecar["derived"]["startable"] = True
         spk_like = types.SimpleNamespace(
             info=sidecar["info"], wizards={"install"}, license="MIT"
         )
@@ -671,9 +681,6 @@ class TestDomainGaps:
                 distributor_url=None,
                 maintainer=None,
                 maintainer_url=None,
-                install_wizard=False,
-                upgrade_wizard=False,
-                startable=True,
                 license=None,
                 service_dependencies=[],
                 displaynames={},
@@ -731,33 +738,15 @@ class TestDomainGaps:
                 _ver(displaynames={"enu": types.SimpleNamespace(displayname="G")}),
                 _spk(ok_info, license="lic"),
             )
-        with pytest.raises(ValueError, match="install_wizard"):
-            _versions.assert_version_metadata_matches_db(
-                _ver(displaynames={"enu": types.SimpleNamespace(displayname="G")}),
-                _spk(ok_info, wizards={"install"}),
-            )
-        with pytest.raises(ValueError, match="upgrade_wizard"):
-            _versions.assert_version_metadata_matches_db(
-                _ver(displaynames={"enu": types.SimpleNamespace(displayname="G")}),
-                _spk(ok_info, wizards={"upgrade"}),
-            )
-        # startable=None in DB means default-true, matching a key-omitting SPK
+        # Per-build flags are intentionally not part of version-level validation.
         _versions.assert_version_metadata_matches_db(
-            _ver(
-                startable=None,
-                displaynames={"enu": types.SimpleNamespace(displayname="G")},
-            ),
-            _spk({"version": "1.2.3-4", "displayname": "G"}),
+            _ver(displaynames={"enu": types.SimpleNamespace(displayname="G")}),
+            _spk(ok_info, wizards={"install", "upgrade"}),
         )
-        # real startable mismatch (DB True vs SPK ctl_stop=no -> False) raises
-        with pytest.raises(ValueError, match="startable"):
-            _versions.assert_version_metadata_matches_db(
-                _ver(
-                    startable=True,
-                    displaynames={"enu": types.SimpleNamespace(displayname="G")},
-                ),
-                _spk(dict(ok_info, ctl_stop=False)),
-            )
+        _versions.assert_version_metadata_matches_db(
+            _ver(displaynames={"enu": types.SimpleNamespace(displayname="G")}),
+            _spk(dict(ok_info, ctl_stop=False)),
+        )
 
     def test_branch_gaps(self):
         from spkrepo.domain import catalog as _cat

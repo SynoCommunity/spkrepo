@@ -27,7 +27,7 @@ class SPKParseTestCase(BaseTestCase):
     def test_generic(self):
         architectures = db.session.execute(db.select(Architecture)).scalars().all()
         build = BuildFactory.build(
-            version__upgrade_wizard=True,
+            upgrade_wizard=True,
             architectures=[architectures[0], architectures[1]],
         )
         with create_spk(build, signature="signature") as f:
@@ -102,11 +102,11 @@ class SPKParseTestCase(BaseTestCase):
         self.assertEqual(set(build.version.icons.keys()), set(spk.icons.keys()))
 
         # wizards
-        if not build.version.install_wizard:
+        if not build.install_wizard:
             self.assertNotIn("install", spk.wizards)
         else:
             self.assertIn("install", spk.wizards)
-        if not build.version.upgrade_wizard:
+        if not build.upgrade_wizard:
             self.assertNotIn("upgrade", spk.wizards)
         else:
             self.assertIn("upgrade", spk.wizards)
@@ -130,7 +130,7 @@ class SPKParseTestCase(BaseTestCase):
             SPK(f)
         for startable, expected in [(True, True), (False, False)]:
             with self.subTest(startable=startable, expected=expected):
-                build = BuildFactory.build(version__startable=startable)
+                build = BuildFactory.build(startable=startable)
                 with create_spk(build) as f:
                     self.assertEqual(SPK(f).info["startable"], expected)
 
@@ -334,7 +334,7 @@ class SPKParseTestCase(BaseTestCase):
 
 class SPKSignTestCase(BaseTestCase):
     def test_generic(self):
-        build = BuildFactory.build(version__upgrade_wizard=True)
+        build = BuildFactory.build(upgrade_wizard=True)
         f = create_spk(build)
         spk = SPK(f)
         with tarfile.open(fileobj=f, mode="r:") as tar:
@@ -351,7 +351,7 @@ class SPKSignTestCase(BaseTestCase):
         f.close()
 
     def test_already_signed(self):
-        build = BuildFactory.build(version__upgrade_wizard=True)
+        build = BuildFactory.build(upgrade_wizard=True)
         with create_spk(build, signature="signature") as f:
             spk = SPK(f)
         spk._generate_signature = Mock(return_value="timestamped signature")
@@ -362,7 +362,7 @@ class SPKSignTestCase(BaseTestCase):
 
 class SPKUnsignTestCase(BaseTestCase):
     def test_generic(self):
-        build = BuildFactory.build(version__upgrade_wizard=True)
+        build = BuildFactory.build(upgrade_wizard=True)
         f = create_spk(build, signature="signature")
         spk = SPK(f)
         spk.unsign()
@@ -371,7 +371,7 @@ class SPKUnsignTestCase(BaseTestCase):
         f.close()
 
     def test_not_signed(self):
-        build = BuildFactory.build(version__upgrade_wizard=True)
+        build = BuildFactory.build(upgrade_wizard=True)
         with create_spk(build) as f:
             spk = SPK(f)
         with self.assertRaises(ValueError) as cm:
