@@ -88,18 +88,12 @@ class PackagesTestCase(BaseTestCase):
         self.assertEqual(
             set(inserted_build.version.icons.keys()), set(build.version.icons.keys())
         )
-        self.assertEqual(
-            inserted_build.version.install_wizard, build.version.install_wizard
-        )
-        self.assertEqual(
-            inserted_build.version.upgrade_wizard, build.version.upgrade_wizard
-        )
-        # api.py defaults version_startable=True when INFO omits the startable key,
-        # so a factory build with startable=None should be inserted as startable=True.
-        expected_startable = (
-            True if build.version.startable is None else build.version.startable
-        )
-        self.assertEqual(inserted_build.version.startable, expected_startable)
+        self.assertEqual(inserted_build.install_wizard, build.install_wizard)
+        self.assertEqual(inserted_build.upgrade_wizard, build.upgrade_wizard)
+        # api.py defaults the build's startable to True when INFO omits the key,
+        # so a factory build with startable=None should be inserted as True.
+        expected_startable = True if build.startable is None else build.startable
+        self.assertEqual(inserted_build.startable, expected_startable)
         self.assertEqual(inserted_build.version.license, build.version.license)
 
         # manifest
@@ -374,9 +368,9 @@ class PackagesTestCase(BaseTestCase):
         db.session.commit()
 
         build = BuildFactory.build(
-            version__install_wizard=True,
-            version__upgrade_wizard=True,
-            version__startable=False,
+            install_wizard=True,
+            upgrade_wizard=True,
+            startable=False,
         )
         with create_spk(build) as spk:
             self.assert201(
@@ -616,6 +610,90 @@ class PackagesTestCase(BaseTestCase):
                     data=spk.read(),
                 )
             )
+
+    def test_post_existing_version_build_flags_differ_across_dsm_majors(self):
+        # The wizard and startable flags are per build: a DSM 6 build started
+        # by Package Center and a DSM 7 build started by root scheduled tasks
+        # (install/upgrade wizards, not startable) can share one version.
+        user = UserFactory(roles=[Role.find("developer"), Role.find("package_admin")])
+        db.session.commit()
+
+        dsm6 = BuildFactory.build(
+            version__upstream_version="1.0.0",
+            architectures=[Architecture.find("88f6281", syno=True)],
+            firmware_min=Firmware.find(23739),
+            install_wizard=False,
+            upgrade_wizard=False,
+            startable=True,
+        )
+        with create_spk(dsm6) as spk:
+            self.assert201(
+                self.client.post(
+                    url_for("api.packages"),
+                    headers=authorization_header(user),
+                    data=spk.read(),
+                )
+            )
+
+        dsm7 = BuildFactory.build(
+            version=dsm6.version,
+            architectures=[Architecture.find("88f6281", syno=True)],
+            firmware_min=Firmware.find(42661),
+            install_wizard=True,
+            upgrade_wizard=True,
+            startable=False,
+        )
+        with create_spk(dsm7) as spk:
+            self.assert201(
+                self.client.post(
+                    url_for("api.packages"),
+                    headers=authorization_header(user),
+                    data=spk.read(),
+                )
+            )
+
+        stored = {
+            b.firmware_min.build: (b.install_wizard, b.upgrade_wizard, b.startable)
+            for b in db.session.execute(db.select(Build)).unique().scalars().all()
+        }
+        self.assertEqual(
+            stored, {23739: (False, False, True), 42661: (True, True, False)}
+        )
+
+    def test_post_existing_version_build_flags_must_match_within_dsm_major(self):
+        # Two builds for the same DSM major must still agree on the flags.
+        user = UserFactory(roles=[Role.find("developer"), Role.find("package_admin")])
+        db.session.commit()
+
+        first = BuildFactory.build(
+            version__upstream_version="1.0.0",
+            architectures=[Architecture.find("88f6281", syno=True)],
+            firmware_min=Firmware.find(42661),
+            install_wizard=False,
+        )
+        with create_spk(first) as spk:
+            self.assert201(
+                self.client.post(
+                    url_for("api.packages"),
+                    headers=authorization_header(user),
+                    data=spk.read(),
+                )
+            )
+
+        second = BuildFactory.build(
+            version=first.version,
+            architectures=[Architecture.find("cedarview", syno=True)],
+            firmware_min=Firmware.find(42661),
+            install_wizard=True,
+        )
+        with create_spk(second) as spk:
+            response = self.client.post(
+                url_for("api.packages"),
+                headers=authorization_header(user),
+                data=spk.read(),
+            )
+        self.assert422(response)
+        self.assertIn("install_wizard", response.data.decode())
 
     def test_post_existing_version_different_description_allowed(self):
         # A second build with a different description must be accepted since

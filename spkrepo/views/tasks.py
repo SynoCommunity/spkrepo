@@ -20,7 +20,13 @@ from flask import current_app
 from .. import storage
 from ..adapters.persistence import apply_info_from_spk, apply_sidecar_to_db
 from ..adapters.spk_io import SPK
-from ..domain.versions import extract_sidecar_metadata, extract_version_metadata
+from ..domain.versions import (
+    extract_build_flags,
+    extract_sidecar_build_flags,
+    extract_sidecar_metadata,
+    extract_version_metadata,
+    firmware_family,
+)
 from ..ext import celery, db
 from ..models import Build
 from .frontend import invalidate_packages_cache
@@ -57,6 +63,8 @@ def resync_build_metadata(self, build_id, build_label):
         with io.open(file_path, "rb") as stream:
             spk = SPK(stream)
             incoming_meta = extract_version_metadata(spk)
+            incoming_flags = extract_build_flags(spk)
+            family = firmware_family(build.firmware_min) if build.firmware_min else None
 
             for sibling in build.version.builds:
                 if sibling.id == build.id or not sibling.path:
@@ -69,14 +77,29 @@ def resync_build_metadata(self, build_id, build_label):
                     # Sibling only has a sidecar: reuse the domain extractor so
                     # its field list matches extract_version_metadata exactly.
                     sibling_meta = extract_sidecar_metadata(sc)
+                    sibling_flags = extract_sidecar_build_flags(sc)
                 elif os.path.exists(sibling_spk_path):
                     with io.open(sibling_spk_path, "rb") as s2:
-                        sibling_meta = extract_version_metadata(SPK(s2))
+                        sibling_spk = SPK(s2)
+                        sibling_meta = extract_version_metadata(sibling_spk)
+                        sibling_flags = extract_build_flags(sibling_spk)
                 else:
                     continue
                 if sibling_meta != incoming_meta:
                     raise ValueError(
                         "Version-level metadata mismatch between "
+                        f"{os.path.basename(build.path)} and "
+                        f"{os.path.basename(sibling.path)} — resync aborted."
+                    )
+                # Build-level flags must agree within one firmware family only
+                same_family = (
+                    family is not None
+                    and sibling.firmware_min is not None
+                    and firmware_family(sibling.firmware_min) == family
+                )
+                if same_family and sibling_flags != incoming_flags:
+                    raise ValueError(
+                        "Build-level metadata mismatch between "
                         f"{os.path.basename(build.path)} and "
                         f"{os.path.basename(sibling.path)} — resync aborted."
                     )

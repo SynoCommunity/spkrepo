@@ -594,23 +594,38 @@ class TestDomainGaps:
         assert m["displaynames"] == {"enu": "G"}
         assert m["upstream_version"] == "1.2.3"
         assert m["install_dep_services"] == {"a", "b"}
-        assert m["startable"] is True
-        assert (
-            _versions.extract_version_metadata(
-                _spk({"version": "1-1", "ctl_stop": False})
-            )["startable"]
-            is False
-        )
+        # the wizard and startable flags are per build, not version-level
+        for flag in ("install_wizard", "upgrade_wizard", "startable"):
+            assert flag not in m
         assert (
             _versions.extract_version_metadata(_spk({"version": "bad"}))[
                 "upstream_version"
             ]
             is None
         )
-        m = _versions.extract_version_metadata(
+
+    def test_extract_build_flags_truth_table(self):
+        """Fake-based pins for extract_build_flags (domain-owned)."""
+        import types
+
+        def _spk(info, wizards=frozenset()):
+            return types.SimpleNamespace(info=info, wizards=set(wizards))
+
+        assert _versions.extract_build_flags(_spk({"version": "1-1"})) == {
+            "install_wizard": False,
+            "upgrade_wizard": False,
+            "startable": True,
+        }
+        assert (
+            _versions.extract_build_flags(_spk({"version": "1-1", "ctl_stop": False}))[
+                "startable"
+            ]
+            is False
+        )
+        f = _versions.extract_build_flags(
             _spk({"version": "1-1"}, wizards={"install", "upgrade"})
         )
-        assert m["install_wizard"] is True and m["upgrade_wizard"] is True
+        assert f["install_wizard"] is True and f["upgrade_wizard"] is True
 
     def test_extract_sidecar_metadata_matches_spk_extraction(self):
         """Sidecar-derived metadata must use the same field list as the SPK
@@ -634,17 +649,22 @@ class TestDomainGaps:
         assert meta["displaynames"] == {"enu": "G"}
         assert meta["install_dep_services"] == {"a", "b"}
         assert meta["report_url"] == "http://r"
-        assert meta["install_wizard"] is True
-        assert meta["upgrade_wizard"] is False
         assert meta["license"] == "MIT"
+
+        flags = _versions.extract_sidecar_build_flags(sidecar)
+        assert flags == {
+            "install_wizard": True,
+            "upgrade_wizard": False,
+            "startable": True,
+        }
 
         # Sidecar info holds raw "yes"/"no" strings; startable must come from
         # the derived boolean, not be re-derived from those strings.
         sidecar["info"]["startable"] = "no"
         sidecar["derived"]["startable"] = False
-        assert _versions.extract_sidecar_metadata(sidecar)["startable"] is False
+        assert _versions.extract_sidecar_build_flags(sidecar)["startable"] is False
 
-        # Parity: the SPK extractor over the equivalent parsed object matches.
+        # Parity: the SPK extractors over the equivalent parsed object match.
         import types
 
         sidecar["info"]["startable"] = None
@@ -655,6 +675,9 @@ class TestDomainGaps:
         assert _versions.extract_version_metadata(
             spk_like
         ) == _versions.extract_sidecar_metadata(sidecar)
+        assert _versions.extract_build_flags(
+            spk_like
+        ) == _versions.extract_sidecar_build_flags(sidecar)
 
     def test_assert_version_metadata_matches_db_fakes(self):
         """Fake-based pins for the consistency check (no DB)."""
@@ -671,12 +694,23 @@ class TestDomainGaps:
                 distributor_url=None,
                 maintainer=None,
                 maintainer_url=None,
-                install_wizard=False,
-                upgrade_wizard=False,
-                startable=True,
                 license=None,
                 service_dependencies=[],
                 displaynames={},
+                builds=[],
+            )
+            base.update(kw)
+            return types.SimpleNamespace(**base)
+
+        def _fw(version, type_="dsm"):
+            return types.SimpleNamespace(version=version, type=type_)
+
+        def _build(firmware, **kw):
+            base = dict(
+                firmware_min=firmware,
+                install_wizard=False,
+                upgrade_wizard=False,
+                startable=True,
             )
             base.update(kw)
             return types.SimpleNamespace(**base)
@@ -731,33 +765,42 @@ class TestDomainGaps:
                 _ver(displaynames={"enu": types.SimpleNamespace(displayname="G")}),
                 _spk(ok_info, license="lic"),
             )
-        with pytest.raises(ValueError, match="install_wizard"):
+        names = {"enu": types.SimpleNamespace(displayname="G")}
+        dsm6 = _ver(displaynames=names, builds=[_build(_fw("6.2"))])
+        # build-level flags: a mismatch with a build of the same firmware family
+        # (DSM 6 here) is reported by name
+        with pytest.raises(ValueError, match="install_wizard.*DSM 6"):
             _versions.assert_version_metadata_matches_db(
-                _ver(displaynames={"enu": types.SimpleNamespace(displayname="G")}),
-                _spk(ok_info, wizards={"install"}),
+                dsm6, _spk(ok_info, wizards={"install"}), _fw("6.1")
             )
         with pytest.raises(ValueError, match="upgrade_wizard"):
             _versions.assert_version_metadata_matches_db(
-                _ver(displaynames={"enu": types.SimpleNamespace(displayname="G")}),
-                _spk(ok_info, wizards={"upgrade"}),
+                dsm6, _spk(ok_info, wizards={"upgrade"}), _fw("6.2")
             )
-        # startable=None in DB means default-true, matching a key-omitting SPK
-        _versions.assert_version_metadata_matches_db(
-            _ver(
-                startable=None,
-                displaynames={"enu": types.SimpleNamespace(displayname="G")},
-            ),
-            _spk({"version": "1.2.3-4", "displayname": "G"}),
-        )
-        # real startable mismatch (DB True vs SPK ctl_stop=no -> False) raises
         with pytest.raises(ValueError, match="startable"):
             _versions.assert_version_metadata_matches_db(
-                _ver(
-                    startable=True,
-                    displaynames={"enu": types.SimpleNamespace(displayname="G")},
-                ),
-                _spk(dict(ok_info, ctl_stop=False)),
+                dsm6, _spk(dict(ok_info, ctl_stop=False)), _fw("6.2")
             )
+        # ... but a build for another family (DSM 7, or SRM 1) may differ:
+        # a service started by Package Center on DSM 6, by root tasks on DSM 7
+        _versions.assert_version_metadata_matches_db(
+            dsm6,
+            _spk(dict(ok_info, ctl_stop=False), wizards={"install", "upgrade"}),
+            _fw("7.0"),
+        )
+        _versions.assert_version_metadata_matches_db(
+            dsm6, _spk(ok_info, wizards={"install"}), _fw("1.2", "srm")
+        )
+        # without the incoming firmware, the flags are not compared
+        _versions.assert_version_metadata_matches_db(
+            dsm6, _spk(ok_info, wizards={"install"})
+        )
+        # startable=None in DB means default-true, matching a key-omitting SPK
+        _versions.assert_version_metadata_matches_db(
+            _ver(displaynames=names, builds=[_build(_fw("7.2"), startable=None)]),
+            _spk({"version": "1.2.3-4", "displayname": "G"}),
+            _fw("7.0"),
+        )
 
     def test_branch_gaps(self):
         from spkrepo.domain import catalog as _cat

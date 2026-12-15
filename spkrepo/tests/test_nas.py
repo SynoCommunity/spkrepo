@@ -48,9 +48,9 @@ class CatalogTestCase(BaseTestCase):
             (entry["qinst"], entry["qupgrade"], entry["qstart"]),
             derive_quick_flags(
                 build.version.license,
-                build.version.install_wizard,
-                build.version.upgrade_wizard,
-                build.version.startable,
+                build.install_wizard,
+                build.upgrade_wizard,
+                build.startable,
             ),
         )
         self.assertEqual(entry["deppkgs"], build.buildmanifest.dependencies)
@@ -135,10 +135,8 @@ class CatalogTestCase(BaseTestCase):
             self.assertNotIn("size", entry)
 
         # startable
-        if build.version.startable is not None:
-            self.assertEqual(
-                entry["startable"], "yes" if build.version.startable else "no"
-            )
+        if build.startable is not None:
+            self.assertEqual(entry["startable"], "yes" if build.startable else "no")
         else:
             self.assertNotIn("startable", entry)
 
@@ -303,8 +301,8 @@ class CatalogTestCase(BaseTestCase):
             active=True,
             version__report_url=None,
             version__license=None,
-            version__install_wizard=False,
-            version__startable=False,
+            install_wizard=False,
+            startable=False,
             architectures=[Architecture.find("88f6281", syno=True)],
             firmware_min=Firmware.find(1594),
         )
@@ -569,6 +567,53 @@ class CatalogTestCase(BaseTestCase):
         self.assertEqual(entry["report_url"], build.version.report_url)
         self.assertIn("beta", entry)
         self.assertTrue(entry["beta"])
+
+    def test_catalog_returns_per_build_flags_across_dsm_majors(self):
+        # One version, one arch, a DSM 6 build started by Package Center and a
+        # DSM 7 build started by root scheduled tasks: each NAS gets the flags
+        # of the build it is served.
+        version = VersionFactory(report_url=None, license=None)
+        db.session.commit()
+        BuildFactory.create(
+            version=version,
+            active=True,
+            architectures=[Architecture.find("88f6281", syno=True)],
+            firmware_min=Firmware.find(23739),
+            install_wizard=False,
+            upgrade_wizard=False,
+            startable=True,
+        )
+        BuildFactory.create(
+            version=version,
+            active=True,
+            architectures=[Architecture.find("88f6281", syno=True)],
+            firmware_min=Firmware.find(42661),
+            install_wizard=True,
+            upgrade_wizard=True,
+            startable=False,
+        )
+        db.session.commit()
+
+        def entry(build):
+            data = dict(arch="88f6281", build=str(build), language="enu")
+            response = self.client.post(url_for("nas.catalog"), data=data)
+            self.assert200(response)
+            catalog = json.loads(response.data.decode())
+            packages = catalog["packages"] if isinstance(catalog, dict) else catalog
+            self.assertEqual(len(packages), 1)
+            return packages[0]
+
+        dsm6 = entry(23739)
+        self.assertEqual(
+            (dsm6["qinst"], dsm6["qupgrade"], dsm6["qstart"]), (True, True, True)
+        )
+        self.assertEqual(dsm6["startable"], "yes")
+
+        dsm7 = entry(42661)
+        self.assertEqual(
+            (dsm7["qinst"], dsm7["qupgrade"], dsm7["qstart"]), (False, False, False)
+        )
+        self.assertEqual(dsm7["startable"], "no")
 
     def test_catalog_returns_per_build_fields(self):
         version = VersionFactory(report_url=None)

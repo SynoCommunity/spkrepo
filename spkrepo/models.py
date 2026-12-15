@@ -515,6 +515,11 @@ class Build(db.Model):
     publisher_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), index=True)
     checksum = db.Column(db.Unicode(32))
     changelog = db.Column(db.UnicodeText)
+    # Per build: a DSM 6 and a DSM 7 build of one version may differ (a service
+    # started by Package Center on DSM 6, by root scheduled tasks on DSM 7)
+    install_wizard = db.Column(db.Boolean)
+    upgrade_wizard = db.Column(db.Boolean)
+    startable = db.Column(db.Boolean)
     path = db.Column(db.Unicode(2048))
     md5 = db.Column(db.Unicode(32))
     size = db.Column(db.Integer)
@@ -810,9 +815,6 @@ class Version(db.Model):
     distributor_url = db.Column(db.Unicode(255))
     maintainer = db.Column(db.Unicode(50))
     maintainer_url = db.Column(db.Unicode(255))
-    install_wizard = db.Column(db.Boolean)
-    upgrade_wizard = db.Column(db.Boolean)
-    startable = db.Column(db.Boolean)
     license = db.Column(db.UnicodeText)
     insert_date = db.Column(db.DateTime, default=_utcnow, nullable=False)
 
