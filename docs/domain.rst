@@ -31,6 +31,18 @@ Upload
 .. automodule:: spkrepo.domain.upload
     :members:
 
+Browsing
+--------
+
+.. automodule:: spkrepo.domain.browsing
+    :members:
+
+Registration
+------------
+
+.. automodule:: spkrepo.domain.registration
+    :members:
+
 Catalog
 -------
 

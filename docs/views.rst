@@ -27,7 +27,9 @@ Admin
 Flask-Admin copies its own members onto each view subclass, so autodoc would
 list a large amount of framework API; the views are therefore summarised
 here and described in :doc:`admin`. The reusable mixins and helpers are
-documented in full.
+documented in full. The implementation is a package split into focused
+modules (``base``, ``actions``, ``resources``, ``packages``, ``dashboard``)
+whose public names are re-exported from ``spkrepo.views.admin``.
 
 .. automodule:: spkrepo.views.admin
     :no-members:
