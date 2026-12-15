@@ -27,7 +27,7 @@ def abbreviate_number(value):
         return "0"
     try:
         value = int(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return str(value)
     if abs(value) >= 1_000_000:
         result = f"{value / 1_000_000:.1f}M"

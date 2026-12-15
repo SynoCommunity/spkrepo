@@ -84,5 +84,10 @@ force_grid_wrap = 0
 use_parentheses = true
 known_first_party = "spkrepo"
 
+[tool.ruff.lint]
+# Keep the historical Ruff default set explicitly; newer Ruff releases
+# changed the implicit default to enable all rules.
+select = ["E4", "E7", "E9", "F"]
+
 [project.scripts]
 flask = "flask.cli:main"

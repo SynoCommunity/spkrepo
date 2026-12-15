@@ -41,13 +41,13 @@ def parse_catalog_query(values, is_valid_language, is_valid_arch, major_for_buil
         raise ValueError("Invalid architecture")
     try:
         build = int(values["build"])
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         raise ValueError("Invalid build")
     beta = build < 40000 and values.get("package_update_channel") == "beta"
     if "major" in values:
         try:
             major = int(values["major"])
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             raise ValueError("Invalid major")
     else:
         major = major_for_build(build)

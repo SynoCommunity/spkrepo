@@ -293,8 +293,10 @@ class SignResyncMixin:
             "upload",
             "upload",
             "No builds found to upload (must be local and signed).",
-            predicate=lambda build: build.storage == "local"
-            and (build.signed or _detect_and_fix_signed(build)),
+            predicate=lambda build: (
+                build.storage == "local"
+                and (build.signed or _detect_and_fix_signed(build))
+            ),
         )
 
     @action(

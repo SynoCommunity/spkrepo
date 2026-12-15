@@ -32,23 +32,19 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("build_id", "language_id"),
     )
 
-    op.execute(
-        """
+    op.execute("""
         UPDATE build
         SET changelog = (
             SELECT changelog FROM version WHERE version.id = build.version_id
         )
-        """
-    )
+        """)
 
-    op.execute(
-        """
+    op.execute("""
         INSERT INTO build_description (build_id, language_id, description)
         SELECT b.id, d.language_id, d.description
         FROM build b
         JOIN description d ON d.version_id = b.version_id
-        """
-    )
+        """)
 
     with op.batch_alter_table("version") as batch_op:
         batch_op.drop_column("changelog")
@@ -67,31 +63,27 @@ def downgrade() -> None:
         sa.PrimaryKeyConstraint("version_id", "language_id"),
     )
 
-    op.execute(
-        """
+    op.execute("""
         INSERT INTO description (version_id, language_id, description)
         SELECT b.version_id, bd.language_id, MIN(bd.description) AS description
         FROM build_description bd
         JOIN build b ON b.id = bd.build_id
         GROUP BY b.version_id, bd.language_id
-        """
-    )
+        """)
 
     op.drop_table("build_description")
 
     with op.batch_alter_table("version") as batch_op:
         batch_op.add_column(sa.Column("changelog", sa.UnicodeText(), nullable=True))
 
-    op.execute(
-        """
+    op.execute("""
         UPDATE version
         SET changelog = (
             SELECT changelog FROM build
             WHERE build.version_id = version.id AND changelog IS NOT NULL
             LIMIT 1
         )
-        """
-    )
+        """)
 
     with op.batch_alter_table("build") as batch_op:
         batch_op.drop_column("changelog")

@@ -41,8 +41,7 @@ def upgrade() -> None:
 
     # 1. Materialized view for package download counts
     if is_pg:
-        op.execute(
-            """
+        op.execute("""
             CREATE MATERIALIZED VIEW package_download_counts AS
             SELECT
                 package_id,
@@ -53,8 +52,7 @@ def upgrade() -> None:
             FROM download_stat
             GROUP BY package_id
             WITH DATA
-            """
-        )
+            """)
         op.execute(
             "CREATE UNIQUE INDEX ix_package_download_counts_package_id "
             "ON package_download_counts (package_id)"

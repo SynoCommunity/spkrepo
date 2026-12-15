@@ -47,7 +47,7 @@ def parse_info_lines(lines: list[bytes]) -> tuple[dict, dict]:
             size = icon_match.group("size") or "72"
             try:
                 icons[size] = base64.b64decode(value.encode("utf-8"))
-            except (binascii.Error, TypeError):
+            except binascii.Error, TypeError:
                 raise SPKParseError(f"Invalid INFO icon: {key}")
         elif key in BOOLEAN_INFO:
             if value == "yes":
@@ -94,7 +94,7 @@ def parse_json_conf(raw: bytes, filename: str) -> str:
         raise SPKParseError(f"Wrong {filename} encoding")
     try:
         json.loads(text)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         raise SPKParseError(f"File {filename} is not valid JSON")
     return text
 
