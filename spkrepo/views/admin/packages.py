@@ -16,8 +16,11 @@ from wtforms.validators import Regexp
 
 from ... import storage as storage_service
 from ...adapters.admin_repository import (
+    filter_archived,
     package_arch_breakdown,
     package_firmware_breakdown,
+    package_list_query,
+    users_with_role,
 )
 from ...adapters.spk_io import SPK
 from ...ext import db
@@ -25,13 +28,7 @@ from ...models import Build, Package, PackageDownloadCounts, Version
 from ..frontend import invalidate_packages_cache
 from ..nas import clear_catalog_cache
 from .actions import ActivationActionsMixin, MaintainerScopedMixin, SignResyncMixin
-from .base import (
-    _apply_archived_filter,
-    _bool_formatter,
-    _count_formatter,
-    _storage_formatter,
-    _users_with_role,
-)
+from .base import _bool_formatter, _count_formatter, _storage_formatter
 
 # ---------------------------------------------------------------------------
 # Mixin for prev/next navigation on admin details views
@@ -108,7 +105,7 @@ class DetailsNavigationMixin:
 
         # Custom archived filter on PackageView is not a standard flt* filter
         if hasattr(self.model, "has_active_builds"):
-            query = _apply_archived_filter(query, qs.get("archived", [None])[0])
+            query = filter_archived(query, qs.get("archived", [None])[0])
 
         ids = [row[0] for row in query.with_entities(self.model.id).all()]
         if obj_id not in ids:
@@ -236,21 +233,11 @@ class PackageView(DetailsNavigationMixin, ModelView):
         ``column_sortable_list`` fixes that, and ``?archived=yes|no`` filters
         on :attr:`Package.has_active_builds`.
         """
-        q = (
-            super()
-            .get_query()
-            .outerjoin(
-                PackageDownloadCounts,
-                Package.id == PackageDownloadCounts.package_id,
-            )
-        )
-        return _apply_archived_filter(q, request.args.get("archived"))
+        return package_list_query(super().get_query(), request.args.get("archived"))
 
     def get_count_query(self):
         """Count query, applying the same ``?archived=`` filter as the list."""
-        return _apply_archived_filter(
-            super().get_count_query(), request.args.get("archived")
-        )
+        return filter_archived(super().get_count_query(), request.args.get("archived"))
 
     column_list = (
         "name",
@@ -342,8 +329,8 @@ class PackageView(DetailsNavigationMixin, ModelView):
     form_columns = ("name", "author", "maintainers")
     form_args = {
         "name": {"validators": [Regexp(SPK.package_re)]},
-        "author": {"query_factory": lambda: _users_with_role("package_admin")},
-        "maintainers": {"query_factory": lambda: _users_with_role("developer")},
+        "author": {"query_factory": lambda: users_with_role("package_admin")},
+        "maintainers": {"query_factory": lambda: users_with_role("developer")},
     }
 
 

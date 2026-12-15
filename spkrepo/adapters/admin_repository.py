@@ -5,7 +5,50 @@ from datetime import date, timedelta
 
 from ..application.charts import shape_package_chart
 from ..ext import db
-from ..models import Architecture, Build, DownloadStat, Firmware, Package, User, Version
+from ..models import (
+    Architecture,
+    Build,
+    DownloadStat,
+    Firmware,
+    Package,
+    PackageDownloadCounts,
+    Role,
+    User,
+    Version,
+)
+
+
+def users_with_role(role_name):
+    """Return users holding ``role_name``, ordered by username."""
+    return (
+        db.session.execute(
+            db.select(User)
+            .join(User.roles)
+            .where(Role.name == role_name)
+            .order_by(User.username)
+        )
+        .scalars()
+        .unique()
+        .all()
+    )
+
+
+def filter_archived(query, archived):
+    """Apply the PackageView ``?archived=yes|no`` filter to a query."""
+    if archived == "yes":
+        return query.filter(~Package.has_active_builds)
+    if archived == "no":
+        return query.filter(Package.has_active_builds)
+    return query
+
+
+def package_list_query(query, archived):
+    """Add download-count joins and the archived filter to a package query."""
+    query = query.outerjoin(
+        PackageDownloadCounts,
+        Package.id == PackageDownloadCounts.package_id,
+    )
+    return filter_archived(query, archived)
 
 
 def _filter_maintainer(query, user):
