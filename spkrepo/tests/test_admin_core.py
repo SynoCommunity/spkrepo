@@ -49,6 +49,34 @@ class PackageTestCase(BaseTestCase):
         self.assertTrue(not os.path.exists(package_path))
 
 
+class PackageDetailsBreakdownTestCase(BaseTestCase):
+    def test_details_renders_arch_and_firmware_breakdowns(self):
+        build = BuildFactory()
+        DownloadStatFactory(build=build, count=1234)
+        db.session.commit()
+        with self.logged_user("package_admin"):
+            response = self.client.get(
+                url_for(
+                    "package.details_view",
+                    id=str(build.version.package_id),
+                )
+            )
+        self.assert200(response)
+        body = response.data.decode()
+        self.assertIn(build.architectures[0].code, body)
+        self.assertIn("1,234", body)
+
+    def test_details_renders_empty_breakdown_state(self):
+        package = PackageFactory()
+        db.session.commit()
+        with self.logged_user("package_admin"):
+            response = self.client.get(
+                url_for("package.details_view", id=str(package.id))
+            )
+        self.assert200(response)
+        self.assertIn("No NAS downloads in the last 90 days", response.data.decode())
+
+
 class ScreenshotTestCase(BaseTestCase):
     def test_access_matrix(self):
         assert_view_access(

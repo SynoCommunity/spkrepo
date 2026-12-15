@@ -31,6 +31,9 @@ Read Repositories
 .. automodule:: spkrepo.adapters.catalog_repository
     :members:
 
+.. automodule:: spkrepo.adapters.admin_repository
+    :members:
+
 Use-case Adapters
 -----------------
 
