@@ -7,6 +7,8 @@ pre-resolved link/thumbnail/snapshot strings.
 
 from collections.abc import Iterable
 
+from .shared_kernel import translate_arch_from_syno
+
 
 def firmware_in_range(build: int, min_build: int, max_build: int | None) -> bool:
     """True if device fw ``build`` is served by [min, max] (None = unbounded)."""
@@ -15,6 +17,58 @@ def firmware_in_range(build: int, min_build: int, max_build: int | None) -> bool
     if max_build is not None and build > max_build:
         return False
     return True
+
+
+def parse_catalog_query(values, is_valid_language, is_valid_arch, major_for_build):
+    """Validate and normalise catalog request ``values``.
+
+    Required keys are ``build``, ``arch`` and ``language``; optional ``major``
+    and ``package_update_channel``. ``major_for_build(build)`` resolves the
+    DSM/SRM major from the firmware table when ``major`` is omitted and returns
+    None if unknown. Beta channel requests are honoured only for DSM < 7.
+
+    :returns: ``(arch, build, major, language, beta)`` with canonical arch
+    :raises ValueError: if any supplied value is missing or invalid
+    """
+    for key in ("build", "arch", "language"):
+        if key not in values:
+            raise ValueError(f"Missing catalog parameter: {key}")
+    language = values["language"]
+    if not is_valid_language(language):
+        raise ValueError("Invalid language")
+    arch = translate_arch_from_syno(values["arch"])
+    if not is_valid_arch(arch):
+        raise ValueError("Invalid architecture")
+    try:
+        build = int(values["build"])
+    except (TypeError, ValueError):
+        raise ValueError("Invalid build")
+    beta = build < 40000 and values.get("package_update_channel") == "beta"
+    if "major" in values:
+        try:
+            major = int(values["major"])
+        except (TypeError, ValueError):
+            raise ValueError("Invalid major")
+    else:
+        major = major_for_build(build)
+        if major is None:
+            raise ValueError("Unknown firmware")
+    return arch, build, major, language, beta
+
+
+def catalog_envelope(packages, build, keyrings=()):
+    """Shape the catalog response for a firmware ``build``.
+
+    DSM < 5.1 (build < 5004) gets the bare package list. DSM 5.1+ gets
+    ``{"packages": packages}``; DSM 6 (build < 40000) also carries
+    ``"keyrings"`` (exported by the adapter), DSM 7+ omits it.
+    """
+    if build < 5004:
+        return packages
+    result = {"packages": packages}
+    if build < 40000:
+        result["keyrings"] = list(keyrings)
+    return result
 
 
 def derive_quick_flags(
