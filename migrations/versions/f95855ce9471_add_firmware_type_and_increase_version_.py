@@ -17,15 +17,13 @@ def upgrade():
     with op.batch_alter_table("firmware") as batch_op:
         batch_op.add_column(sa.Column("type", sa.Unicode(length=4)))
     # Set type based on version
-    op.execute(
-        """
+    op.execute("""
         UPDATE firmware
         SET type = CASE
             WHEN version LIKE '1.%' THEN 'srm'
             ELSE 'dsm'
         END
-    """
-    )
+    """)
     # Modify the column to be NOT NULL after setting the values
     with op.batch_alter_table("firmware") as batch_op:
         batch_op.alter_column("type", nullable=False)

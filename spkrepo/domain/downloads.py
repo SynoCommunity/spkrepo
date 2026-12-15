@@ -56,7 +56,7 @@ def parse_download(
             firmware_build = None
     try:
         record_date = datetime.fromisoformat(record["timestamp"]).date()
-    except (KeyError, ValueError):
+    except KeyError, ValueError:
         record_date = today or date.today()
 
     filename = path.rsplit("/", 1)[-1] if "/" in path else path

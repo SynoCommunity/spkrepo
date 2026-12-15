@@ -530,7 +530,7 @@ class BuildView(
         for build_id in ids:
             try:
                 build = db.session.get(self.model, int(build_id))
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 continue
             if build is None:
                 continue
@@ -584,9 +584,7 @@ class BuildView(
         "insert_date": lambda v, c, m, p: (
             m.insert_date.strftime("%Y-%m-%d") if m.insert_date else None
         ),
-        "size": lambda v, c, m, p: (
-            f"{m.size / 1024 / 1024:.1f} MB" if m.size else None
-        ),
+        "size": lambda v, c, m, p: f"{m.size / 1024 / 1024:.1f} MB" if m.size else None,
         "storage": _storage_formatter,
         "active": _bool_formatter,
     }
@@ -622,9 +620,7 @@ class BuildView(
     }
     column_formatters_detail = {
         "insert_date": lambda v, c, m, p: m.insert_date.strftime("%Y-%m-%d %H:%M:%S"),
-        "size": lambda v, c, m, p: (
-            f"{m.size / 1024 / 1024:.1f} MB" if m.size else None
-        ),
+        "size": lambda v, c, m, p: f"{m.size / 1024 / 1024:.1f} MB" if m.size else None,
         "storage": _storage_formatter,
         "signed": _bool_formatter,
         "active": _bool_formatter,

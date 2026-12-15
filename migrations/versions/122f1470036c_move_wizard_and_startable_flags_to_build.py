@@ -24,8 +24,7 @@ def upgrade() -> None:
     op.add_column("build", sa.Column("upgrade_wizard", sa.Boolean(), nullable=True))
     op.add_column("build", sa.Column("startable", sa.Boolean(), nullable=True))
 
-    op.execute(
-        """
+    op.execute("""
         UPDATE build
         SET install_wizard = (
                 SELECT version.install_wizard FROM version
@@ -39,8 +38,7 @@ def upgrade() -> None:
                 SELECT version.startable FROM version
                 WHERE version.id = build.version_id
             )
-        """
-    )
+        """)
 
     op.drop_column("version", "install_wizard")
     op.drop_column("version", "upgrade_wizard")
@@ -54,8 +52,7 @@ def downgrade() -> None:
     op.add_column("version", sa.Column("startable", sa.Boolean(), nullable=True))
 
     # Per-build flags may differ after upgrade; collapse to the first build.
-    op.execute(
-        """
+    op.execute("""
         UPDATE version
         SET install_wizard = (
                 SELECT build.install_wizard FROM build
@@ -75,8 +72,7 @@ def downgrade() -> None:
                 ORDER BY build.id
                 LIMIT 1
             )
-        """
-    )
+        """)
 
     op.drop_column("build", "install_wizard")
     op.drop_column("build", "upgrade_wizard")
