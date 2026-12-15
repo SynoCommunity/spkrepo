@@ -377,6 +377,9 @@ class BaseTestCase(TestCase):
     # Rate limiter uses isolated in-memory storage per test app (each test
     # builds a fresh app, so counters never leak between tests).
     RATELIMIT_STORAGE_URI = "memory://"
+    # Keep the production sha512_crypt scheme but lower its rounds: every user
+    # create/login in the suite pays the KDF and production cost isn't under test.
+    SECURITY_PASSWORD_HASH_PASSLIB_OPTIONS = {"sha512_crypt__rounds": 1000}
 
     def create_app(self):
         self.DATA_PATH = tempfile.mkdtemp("spkrepo")
