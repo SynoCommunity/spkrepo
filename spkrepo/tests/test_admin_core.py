@@ -48,6 +48,24 @@ class PackageTestCase(BaseTestCase):
         self.assertEqual(len(db.session.execute(db.select(Package)).scalars().all()), 0)
         self.assertTrue(not os.path.exists(package_path))
 
+    def test_list_archived_filter(self):
+        active_pkg = PackageFactory(name="zzz_active_only_pkg")
+        archived_pkg = PackageFactory(name="zzz_archived_only_pkg")
+        BuildFactory(version__package=active_pkg, active=True)
+        BuildFactory(version__package=archived_pkg, active=False)
+        db.session.commit()
+        with self.logged_user("package_admin"):
+            archived = self.client.get(url_for("package.index_view", archived="yes"))
+            active = self.client.get(url_for("package.index_view", archived="no"))
+        self.assert200(archived)
+        archived_body = archived.data.decode()
+        self.assertIn("zzz_archived_only_pkg", archived_body)
+        self.assertNotIn("zzz_active_only_pkg", archived_body)
+        self.assert200(active)
+        active_body = active.data.decode()
+        self.assertIn("zzz_active_only_pkg", active_body)
+        self.assertNotIn("zzz_archived_only_pkg", active_body)
+
 
 class PackageDetailsBreakdownTestCase(BaseTestCase):
     def test_details_renders_arch_and_firmware_breakdowns(self):

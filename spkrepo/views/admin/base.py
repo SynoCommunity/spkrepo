@@ -12,7 +12,6 @@ from markupsafe import Markup
 from ... import storage as storage_service
 from ...adapters.spk_io import SPK
 from ...ext import cache, db
-from ...models import Package, Role, User
 from ..frontend import invalidate_packages_cache
 from ..nas import clear_catalog_cache
 from ..tasks import upload_to_storage
@@ -65,30 +64,6 @@ def _flash_action_results(successes, failures, skipped=None, item_label="item"):
         )
     for name, message in failures:
         flash(f"Failed to process {name}: {message}", "error")
-
-
-def _users_with_role(role_name: str) -> list[User]:
-    """Return users holding ``role_name``, ordered by username."""
-    return (
-        db.session.execute(
-            db.select(User)
-            .join(User.roles)
-            .where(Role.name == role_name)
-            .order_by(User.username)
-        )
-        .scalars()
-        .unique()
-        .all()
-    )
-
-
-def _apply_archived_filter(q, archived):
-    """Apply the PackageView ``?archived=yes|no`` filter to a query."""
-    if archived == "yes":
-        return q.filter(~Package.has_active_builds)
-    if archived == "no":
-        return q.filter(Package.has_active_builds)
-    return q
 
 
 def _task_redis_key():
