@@ -4,7 +4,9 @@
 import json
 
 from spkrepo.application.activation import plan_activation
+from spkrepo.application.charts import CHART_PALETTE, shape_package_chart
 from spkrepo.application.ingest import LogSourceError, ingest_download_logs
+from spkrepo.application.signing import plan_sign, plan_unsign
 
 
 class TestPlanActivation:
@@ -249,3 +251,122 @@ class TestIngestDownloadLogs:
         assert store.upserted == []
         assert store.refreshed == 1
         assert invalidated == [True]
+
+
+class TestPlanSign:
+    def test_categorises_builds(self):
+        remote = {
+            "label": "remote",
+            "storage": "remote",
+            "signed": False,
+            "has_signature": True,
+            "gnupg_configured": True,
+        }
+        recovered = {
+            "label": "recover",
+            "storage": "local",
+            "signed": False,
+            "has_signature": True,
+            "gnupg_configured": True,
+        }
+        already_signed = {
+            "label": "signed",
+            "storage": "local",
+            "signed": True,
+            "has_signature": True,
+            "gnupg_configured": False,
+        }
+        missing_gnupg = {
+            "label": "missing",
+            "storage": "local",
+            "signed": False,
+            "has_signature": False,
+            "gnupg_configured": False,
+        }
+        to_sign = {
+            "label": "sign",
+            "storage": "local",
+            "signed": False,
+            "has_signature": False,
+            "gnupg_configured": True,
+        }
+        plan = plan_sign([remote, recovered, already_signed, missing_gnupg, to_sign])
+        assert plan == {
+            "not_local": [remote],
+            "recovered": [recovered],
+            "already_signed": [already_signed],
+            "missing_gnupg": [missing_gnupg],
+            "to_sign": [to_sign],
+        }
+
+
+class TestPlanUnsign:
+    def test_categorises_builds(self):
+        remote = {
+            "label": "remote",
+            "storage": "remote",
+            "active": False,
+            "has_signature": True,
+        }
+        active = {
+            "label": "active",
+            "storage": "local",
+            "active": True,
+            "has_signature": True,
+        }
+        not_signed = {
+            "label": "unsigned",
+            "storage": "local",
+            "active": False,
+            "has_signature": False,
+        }
+        to_unsign = {
+            "label": "signed",
+            "storage": "local",
+            "active": False,
+            "has_signature": True,
+        }
+        plan = plan_unsign([remote, active, not_signed, to_unsign])
+        assert plan == {
+            "not_local": [remote],
+            "active_skipped": [active],
+            "not_signed": [not_signed],
+            "to_unsign": [to_unsign],
+        }
+
+
+class TestShapePackageChart:
+    def test_shapes_segments_colors_and_sorts_versions(self):
+        rows = [
+            ("pkg_a", "2.0", 5),
+            ("pkg_b", "1.0", 3),
+            ("pkg_a", "1.0", 4),
+        ]
+        chart = shape_package_chart(
+            ["pkg_b", "pkg_a"], rows, palette=["red", "blue", "green"]
+        )
+        assert chart == {
+            "packages": ["pkg_b", "pkg_a"],
+            "versions": ["1.0", "2.0"],
+            "segments": [[3, 4], [0, 5]],
+            "colors": ["red", "blue"],
+        }
+
+    def test_palette_cycles_and_empty_rows(self):
+        chart = shape_package_chart(
+            ["p"],
+            [("p", "1", 1), ("p", "2", 2), ("p", "3", "3")],
+            palette=["a", "b"],
+        )
+        assert chart["versions"] == ["1", "2", "3"]
+        assert chart["colors"] == ["a", "b", "a"]
+        assert chart["segments"] == [[1], [2], [3]]
+        assert shape_package_chart(["p"], []) == {
+            "packages": ["p"],
+            "versions": [],
+            "segments": [],
+            "colors": [],
+        }
+        assert shape_package_chart(["p"], [("p", "1", 1)])["colors"] == [
+            CHART_PALETTE[0]
+        ]
