@@ -3,9 +3,11 @@ import base64
 import json
 import os
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 from flask import current_app, url_for
 
+from spkrepo.exceptions import SPKSignError
 from spkrepo.ext import db
 from spkrepo.models import Architecture, Build, Firmware, Role
 from spkrepo.tests.common import (
@@ -465,6 +467,57 @@ class PackagesTestCase(BaseTestCase):
         self.assert422(response)
         self.assertIn("Invalid SPK", response.data.decode())
 
+    def test_post_signing_failure_returns_500_with_details(self):
+        user = UserFactory(roles=[Role.find("developer"), Role.find("package_admin")])
+        db.session.commit()
+        build = BuildFactory.build()
+        self.app.config["GNUPG_PATH"] = "/tmp/gnupg-test"
+        try:
+            with create_spk(build) as spk:
+                with patch(
+                    "spkrepo.adapters.spk_io.SPK.sign",
+                    side_effect=SPKSignError("timestamp failed"),
+                ):
+                    response = self.client.post(
+                        url_for("api.packages"),
+                        headers=authorization_header(user),
+                        data=spk.read(),
+                    )
+        finally:
+            self.app.config["GNUPG_PATH"] = None
+
+        self.assert500(response)
+        body = response.data.decode()
+        self.assertIn("Failed to sign package", body)
+        self.assertIn("timestamp failed", body)
+        self.assertEqual(
+            db.session.execute(db.select(Build)).scalars().unique().all(), []
+        )
+
+    def test_post_save_failure_returns_500_and_cleans_up_filesystem(self):
+        user = UserFactory(roles=[Role.find("developer"), Role.find("package_admin")])
+        db.session.commit()
+        build = BuildFactory.build()
+        package_name = build.version.package.name
+        data_path = current_app.config["DATA_PATH"]
+
+        with create_spk(build) as spk:
+            with patch.object(Build, "save", side_effect=OSError("disk full")):
+                response = self.client.post(
+                    url_for("api.packages"),
+                    headers=authorization_header(user),
+                    data=spk.read(),
+                )
+
+        self.assert500(response)
+        body = response.data.decode()
+        self.assertIn("Failed to save files", body)
+        self.assertIn("disk full", body)
+        self.assertFalse(os.path.exists(os.path.join(data_path, package_name)))
+        self.assertEqual(
+            db.session.execute(db.select(Build)).scalars().unique().all(), []
+        )
+
     def test_post_existing_version_matching_metadata(self):
         # A second build for the same version with identical metadata must succeed.
         user = UserFactory(roles=[Role.find("developer"), Role.find("package_admin")])
@@ -809,7 +862,7 @@ class CleanupOnFailureTestCase(BaseTestCase):
     """FS cleanup branches after a failed SPK save (filesystem boundary)."""
 
     def test_removes_package_dir_when_package_created(self):
-        from spkrepo.views.api import _cleanup_on_failure
+        from spkrepo.adapters.upload_files import _cleanup_on_failure
 
         data_path = current_app.config["DATA_PATH"]
         package_dir = os.path.join(data_path, "newpkg")
@@ -818,7 +871,7 @@ class CleanupOnFailureTestCase(BaseTestCase):
         self.assertFalse(os.path.exists(package_dir))
 
     def test_removes_version_dir_when_version_created(self):
-        from spkrepo.views.api import _cleanup_on_failure
+        from spkrepo.adapters.upload_files import _cleanup_on_failure
 
         data_path = current_app.config["DATA_PATH"]
         version_dir = os.path.join(data_path, "pkg", "2")
@@ -830,7 +883,7 @@ class CleanupOnFailureTestCase(BaseTestCase):
         self.assertTrue(os.path.exists(sibling_dir))
 
     def test_removes_only_the_failed_build_file(self):
-        from spkrepo.views.api import _cleanup_on_failure
+        from spkrepo.adapters.upload_files import _cleanup_on_failure
 
         data_path = current_app.config["DATA_PATH"]
         version_dir = os.path.join(data_path, "pkg", "3")
@@ -846,7 +899,7 @@ class CleanupOnFailureTestCase(BaseTestCase):
         self.assertTrue(os.path.exists(version_dir))
 
     def test_missing_build_file_does_not_raise(self):
-        from spkrepo.views.api import _cleanup_on_failure
+        from spkrepo.adapters.upload_files import _cleanup_on_failure
 
         data_path = current_app.config["DATA_PATH"]
         os.makedirs(os.path.join(data_path, "pkg", "4"))
