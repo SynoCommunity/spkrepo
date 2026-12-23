@@ -4,7 +4,7 @@ import os
 from flask import current_app, url_for
 
 from spkrepo.ext import db
-from spkrepo.models import Package
+from spkrepo.models import Architecture, Package
 from spkrepo.tests.common import (
     BaseTestCase,
     BuildFactory,
@@ -65,6 +65,24 @@ class PackageTestCase(BaseTestCase):
         active_body = active.data.decode()
         self.assertIn("zzz_active_only_pkg", active_body)
         self.assertNotIn("zzz_archived_only_pkg", active_body)
+
+
+class ArchitectureValidationTestCase(BaseTestCase):
+    def test_unsafe_architecture_code_is_rejected(self):
+        user = self.create_user("package_admin")
+        self.login(user.email, user.orig_pass)
+        response = self.client.post(
+            url_for("architecture.create_view"),
+            data=dict(code="/../../../../tmp/pwn"),
+        )
+        self.assert200(response)
+        self.assertIsNone(
+            db.session.execute(
+                db.select(Architecture).where(
+                    Architecture.code == "/../../../../tmp/pwn"
+                )
+            ).scalar_one_or_none()
+        )
 
 
 class PackageDetailsBreakdownTestCase(BaseTestCase):

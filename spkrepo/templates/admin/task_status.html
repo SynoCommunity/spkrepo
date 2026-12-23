@@ -127,6 +127,13 @@
     return state;
   }
 
+  function setStatusDetail(cell, text, className) {
+    var span = document.createElement("span");
+    span.className = className;
+    span.textContent = text;
+    cell.replaceChildren(span);
+  }
+
   function updateTable(tasks) {
     var errorCount = 0;
     tasks.forEach(function (t) {
@@ -144,13 +151,13 @@
       row.cells[2].innerHTML = iconForState(t.state, hasError) +
         '<span style="font-size:0.85em;margin-left:4px;">' + labelForState(t.state, hasError) + '</span>';
       if (hasError) {
-        row.cells[3].innerHTML = '<span class="text-danger">' + t.error + '</span>';
+        setStatusDetail(row.cells[3], t.error, "text-danger");
       } else if (t.state === "SUCCESS") {
-        row.cells[3].innerHTML = '<span class="text-muted">Done</span>';
+        setStatusDetail(row.cells[3], "Done", "text-muted");
       } else if (t.state === "FAILURE") {
-        row.cells[3].innerHTML = '<span class="text-danger">' + (t.error || t.state) + '</span>';
+        setStatusDetail(row.cells[3], t.error || t.state, "text-danger");
       } else {
-        row.cells[3].innerHTML = '<span class="text-muted">In progress…</span>';
+        setStatusDetail(row.cells[3], "In progress…", "text-muted");
       }
     });
     return errorCount;

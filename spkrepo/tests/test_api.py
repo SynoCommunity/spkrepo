@@ -144,6 +144,11 @@ class PackagesTestCase(BaseTestCase):
     def test_post_anonymous_user(self):
         self.assert401(self.client.post(url_for("api.packages")))
 
+    def test_post_api_blueprint_is_csrf_exempt(self):
+        self.app.config["WTF_CSRF_ENABLED"] = True
+        response = self.client.post(url_for("api.packages"))
+        self.assert401(response)
+
     def test_post_simple_user(self):
         # A user with a valid api_key but no developer role must be rejected.
         user = UserFactory(roles=[])

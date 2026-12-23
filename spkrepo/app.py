@@ -15,6 +15,7 @@ from .ext import (
     babel,
     cache,
     celery,
+    csrf,
     db,
     debug_toolbar,
     limiter,
@@ -127,6 +128,10 @@ def create_app(config=None, register_blueprints=True, init_admin=True):
     db.init_app(app)
     migrate.init_app(app, db, directory=app.config["MIGRATE_DIRECTORY"])
 
+    # CSRF (before Flask-Security; exempt the Basic-auth API blueprint)
+    csrf.init_app(app)
+    csrf.exempt(api)
+
     # Auth
     security.init_app(app, user_datastore, register_form=SpkrepoRegisterForm)
 
@@ -150,6 +155,7 @@ def create_app(config=None, register_blueprints=True, init_admin=True):
         "security.register": "10/hour",
         "security.forgot_password": "10/hour",
         "security.send_confirmation": "10/hour",
+        "security.login": "20/minute",
     }.items():
         app.view_functions[_endpoint] = limiter.limit(_limit)(
             app.view_functions[_endpoint]

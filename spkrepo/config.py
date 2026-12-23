@@ -17,7 +17,7 @@ SUBDOMAIN_MATCHING = False
 # Application
 DATA_PATH = os.path.realpath("data")
 TEMPLATE_PATH = None
-GNUPG_TIMESTAMP_URL = "http://timestamp.synology.com/timestamp.php"
+GNUPG_TIMESTAMP_URL = "https://timestamp.synology.com/timestamp.php"
 GNUPG_PATH = None
 GNUPG_FINGERPRINT = "gnupg-fingerprint"
 

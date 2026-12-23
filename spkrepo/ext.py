@@ -9,6 +9,7 @@ from flask_mail import Mail
 from flask_migrate import Migrate
 from flask_security import Security
 from flask_sqlalchemy import SQLAlchemy
+from flask_wtf.csrf import CSRFProtect
 
 from .mail import SpkrepoMailUtil
 from .net import get_client_ip
@@ -46,6 +47,7 @@ migrate = Migrate()
 limiter = Limiter(key_func=get_client_ip)
 # Security (custom MailUtil suppresses bot-triggered registration emails)
 security = Security(mail_util_cls=SpkrepoMailUtil)
+csrf = CSRFProtect()
 db = SQLAlchemy()
 
 # Debug Toolbar — dev dependency, may not be installed in production

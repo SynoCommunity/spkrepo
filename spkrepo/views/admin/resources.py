@@ -111,6 +111,9 @@ class ArchitectureView(ModelView):
     can_delete = False
 
     form_excluded_columns = "builds"
+    form_args = {
+        "code": {"validators": [Regexp(r"^[A-Za-z0-9_-]+$")]},
+    }
 
     list_template = "admin/model/download_stats_list.html"
 

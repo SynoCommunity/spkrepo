@@ -276,6 +276,23 @@ class PackageTestCase(BaseTestCase):
     def test_get_not_active_not_stable(self):
         self._assert_package_page(active=False, is_stable=False)
 
+    def test_detail_escapes_uploaded_changelog_and_version(self):
+        build = BuildFactory(
+            active=True,
+            changelog="<script>c</script>",
+            version__upstream_version="<script>x</script>",
+        )
+        db.session.commit()
+        response = self.client.get(
+            url_for("frontend.package", name=build.version.package.name)
+        )
+        self.assert200(response)
+        body = response.data.decode()
+        self.assertNotIn("<script>c</script>", body)
+        self.assertNotIn("<script>x</script>", body)
+        self.assertIn("&lt;script&gt;c&lt;/script&gt;", body)
+        self.assertIn("&lt;script&gt;x&lt;/script&gt;", body)
+
     def test_get_no_package(self):
         response = self.client.get(url_for("frontend.package", name="no-package"))
         self.assert404(response)
@@ -748,6 +765,14 @@ class RateLimitTestCase(BaseTestCase):
             response = self.client.post(url_for_security("register"), data=data)
             self.assertNotEqual(response.status_code, 429)
         response = self.client.post(url_for_security("register"), data=data)
+        self.assertEqual(response.status_code, 429)
+
+    def test_login_rate_limited(self):
+        data = dict(email="ratelimit-login@example.com", password="wrong")
+        for _ in range(20):
+            response = self.client.post(url_for_security("login"), data=data)
+            self.assertNotEqual(response.status_code, 429)
+        response = self.client.post(url_for_security("login"), data=data)
         self.assertEqual(response.status_code, 429)
 
     def test_other_endpoints_unaffected(self):

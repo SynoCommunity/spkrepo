@@ -526,15 +526,16 @@ class BuildView(
         return current_user.has_role("admin")
 
     def _iter_builds(self, ids):
-        """Yield (label, build) for the selected build ids, skipping bad ids."""
+        """Yield (label, build) for the selected build ids in the scoped query."""
+        valid_ids = []
         for build_id in ids:
             try:
-                build = db.session.get(self.model, int(build_id))
+                valid_ids.append(int(build_id))
             except TypeError, ValueError:
                 continue
-            if build is None:
-                continue
-            label = os.path.basename(build.path) if build.path else str(build_id)
+        builds = get_query_for_ids(self.get_query(), self.model, valid_ids).all()
+        for build in builds:
+            label = os.path.basename(build.path) if build.path else str(build.id)
             yield label, build
 
     column_list = (
