@@ -288,6 +288,10 @@ class PackageView(DetailsNavigationMixin, ModelView):
         ),
     }
     column_labels = {
+        "name": "Name",
+        "author": "Author",
+        "maintainers": "Maintainers",
+        "insert_date": "Added",
         "download_count": "Downloads",
         "recent_download_count": "Downloads (90d)",
         "last_download_date": "Last Download",
@@ -313,11 +317,9 @@ class PackageView(DetailsNavigationMixin, ModelView):
         "firmware_breakdown",
     )
     details_sections = {
-        "Identity": ("name",),
-        "People": ("author", "maintainers"),
-        "Status": ("has_active_builds",),
-        "Date": ("insert_date",),
-        "Analytics": (
+        "Identity": ("name", "author", "maintainers"),
+        "Lifecycle": ("has_active_builds", "insert_date"),
+        "Downloads": (
             "download_count",
             "recent_download_count",
             "last_download_date",
@@ -430,25 +432,34 @@ class VersionView(
     )
     details_sections = {
         "Identity": ("package", "version", "upstream_version"),
-        "Metadata": (
+        "Release": (
             "report_url",
             "distributor",
             "distributor_url",
             "maintainer",
             "maintainer_url",
+            "license",
+            "insert_date",
         ),
-        "License": ("license",),
-        "Date": ("insert_date",),
-        "Analytics": (
+        "Downloads": (
             "download_count",
             "recent_download_count",
             "last_download_date",
         ),
     }
     column_labels = {
+        "package": "Package",
+        "version": "Version",
+        "upstream_version": "Upstream Version",
+        "report_url": "Report URL",
+        "distributor": "Distributor",
+        "distributor_url": "Distributor URL",
+        "maintainer": "Maintainer",
+        "maintainer_url": "Maintainer URL",
+        "license": "License",
+        "insert_date": "Added",
         "package.name": "Package Name",
         "version_string": "Version",
-        "dependencies": "Dependencies",
         "all_builds_active": "All Active",
         "all_builds_uploaded": "All Uploaded",
         "total_size": "Total Size",
@@ -553,15 +564,26 @@ class BuildView(
         "version.package.name": "Package Name",
         "version.upstream_version": "Upstream Version",
         "version.version": "Version",
+        "architectures": "Architectures",
         "architectures.code": "Architecture",
+        "firmware_min": "Minimum Firmware",
         "firmware_min.version": "Minimum Firmware",
+        "firmware_max": "Maximum Firmware",
         "firmware_max.version": "Maximum Firmware",
+        "publisher": "Publisher",
         "publisher.username": "Publisher Username",
+        "path": "Path",
         "size": "Package Size",
         "checksum": "Application Checksum",
         "md5": "Package Checksum",
+        "changelog": "Changelog",
         "install_wizard": "Install Wizard",
         "upgrade_wizard": "Upgrade Wizard",
+        "startable": "Startable",
+        "signed": "Signed",
+        "active": "Active",
+        "storage": "Storage",
+        "insert_date": "Added",
     }
     column_filters = (
         "version.package.name",
@@ -611,13 +633,16 @@ class BuildView(
         "insert_date",
     )
     details_sections = {
-        "Identity": ("version.package", "version.version", "version.upstream_version"),
+        "Identity": (
+            "version.package",
+            "version.version",
+            "version.upstream_version",
+            "publisher",
+        ),
         "Targets": ("architectures", "firmware_min", "firmware_max"),
-        "People": ("publisher",),
-        "File": ("path", "size", "md5", "checksum", "changelog"),
+        "Artifact": ("path", "size", "md5", "checksum", "changelog"),
         "Features": ("install_wizard", "upgrade_wizard", "startable"),
-        "Status": ("signed", "active", "storage"),
-        "Date": ("insert_date",),
+        "Lifecycle": ("signed", "active", "storage", "insert_date"),
     }
     column_formatters_detail = {
         "insert_date": lambda v, c, m, p: m.insert_date.strftime("%Y-%m-%d %H:%M:%S"),
