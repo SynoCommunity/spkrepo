@@ -2,11 +2,13 @@
 import base64
 import json
 import os
+import tempfile
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from flask import current_app, url_for
 
+from spkrepo import create_app
 from spkrepo.exceptions import SPKSignError
 from spkrepo.ext import db
 from spkrepo.models import Architecture, Build, Firmware, Role
@@ -19,6 +21,7 @@ from spkrepo.tests.common import (
     create_info,
     create_spk,
 )
+from spkrepo.views import api
 
 
 def get_only_build():
@@ -916,3 +919,26 @@ class CleanupOnFailureTestCase(BaseTestCase):
         data_path = current_app.config["DATA_PATH"]
         os.makedirs(os.path.join(data_path, "pkg", "4"))
         _cleanup_on_failure(data_path, "pkg", 4, "pkg/4/missing.spk", False, False)
+
+
+class DeferredBlueprintApiTestCase(BaseTestCase):
+    """Production WSGI creates the app without blueprints, then registers api."""
+
+    def create_app(self):
+        self.DATA_PATH = tempfile.mkdtemp("spkrepo")
+        self.SQLALCHEMY_DATABASE_URI = f"sqlite:///{self.DATA_PATH}/test.db"
+        app = create_app(config=self, register_blueprints=False, init_admin=False)
+        app.register_blueprint(api, url_prefix="/api")
+        return app
+
+    def test_api_rate_limit_applies_after_deferred_registration(self):
+        for _ in range(60):
+            response = self.client.post(url_for("api.packages"))
+            self.assert401(response)
+        response = self.client.post(url_for("api.packages"))
+        self.assertEqual(response.status_code, 429)
+
+    def test_deferred_api_blueprint_is_csrf_exempt(self):
+        self.app.config["WTF_CSRF_ENABLED"] = True
+        response = self.client.post(url_for("api.packages"))
+        self.assert401(response)

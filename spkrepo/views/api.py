@@ -26,7 +26,7 @@ from ..application.upload import (
 )
 from ..composition import run_upload
 from ..exceptions import SPKParseError
-from ..ext import db
+from ..ext import db, limiter
 from ..models import user_datastore
 
 api = Blueprint("api", __name__)
@@ -35,6 +35,7 @@ api = Blueprint("api", __name__)
 def api_auth_required(f):
     """Require HTTP Basic auth with a ``developer``-role API key (else 401)."""
 
+    @limiter.limit("60/minute")
     @wraps(f)
     def wrapper(*args, **kwargs):
         if request.authorization and request.authorization.type == "basic":
