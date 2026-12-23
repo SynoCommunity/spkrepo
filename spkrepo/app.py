@@ -156,10 +156,12 @@ def create_app(config=None, register_blueprints=True, init_admin=True):
         "security.forgot_password": "10/hour",
         "security.send_confirmation": "10/hour",
         "security.login": "20/minute",
+        "api.packages": "60/minute",
     }.items():
-        app.view_functions[_endpoint] = limiter.limit(_limit)(
-            app.view_functions[_endpoint]
-        )
+        if _endpoint in app.view_functions:
+            app.view_functions[_endpoint] = limiter.limit(_limit)(
+                app.view_functions[_endpoint]
+            )
 
     # Dev only
     if debug_toolbar is not None:
@@ -198,6 +200,18 @@ def create_app(config=None, register_blueprints=True, init_admin=True):
             response.headers["Cache-Control"] = "no-store, private"
         elif endpoint in CACHEABLE_ENDPOINTS:
             response.headers["Cache-Control"] = "public"
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        response.headers.setdefault(
+            "Referrer-Policy", "strict-origin-when-cross-origin"
+        )
+        response.headers.setdefault(
+            "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
+        )
+        if request.is_secure:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
         return response
 
     return app

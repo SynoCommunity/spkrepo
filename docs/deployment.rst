@@ -108,6 +108,7 @@ A minimal nginx reverse proxy configuration:
     server {
         listen 80;
         server_name packages.example.com;
+        # Redirect to HTTPS at the TLS-terminating edge/proxy in production.
 
         client_max_body_size 200M;  # allow large SPK uploads
 
