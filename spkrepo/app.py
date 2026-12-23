@@ -156,7 +156,6 @@ def create_app(config=None, register_blueprints=True, init_admin=True):
         "security.forgot_password": "10/hour",
         "security.send_confirmation": "10/hour",
         "security.login": "20/minute",
-        "api.packages": "60/minute",
     }.items():
         if _endpoint in app.view_functions:
             app.view_functions[_endpoint] = limiter.limit(_limit)(
