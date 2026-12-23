@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import io
 import os
+import re
 from unittest.mock import patch
 
 from flask import current_app, url_for
@@ -367,6 +368,42 @@ class _AdminActionTestMixin:
             self.assertIn("deactivated", response.data.decode())
             self.assertFalse(build1.active)
             self.assertFalse(build2.active)
+
+
+class AdminCSRFTestCase(BaseTestCase):
+    def test_admin_action_requires_csrf_token_when_enabled(self):
+        build = BuildFactory(signed=True, active=False)
+        db.session.commit()
+        user = self.create_user("package_admin")
+        self.login(user.email, user.orig_pass)
+        self.app.config["WTF_CSRF_ENABLED"] = True
+        response = self.client.post(
+            url_for("build.action_view"),
+            data=dict(action="01_activate", rowid=[build.id]),
+        )
+        self.assert400(response)
+        db.session.expire_all()
+        self.assertFalse(db.session.get(Build, build.id).active)
+
+    def test_admin_action_accepts_valid_csrf_token(self):
+        build = BuildFactory(signed=True, active=False)
+        db.session.commit()
+        user = self.create_user("package_admin")
+        self.login(user.email, user.orig_pass)
+        self.app.config["WTF_CSRF_ENABLED"] = True
+        page = self.client.get(url_for("build.index_view"))
+        token = re.search(rb'name="csrf_token" value="([^"]+)"', page.data).group(1)
+        response = self.client.post(
+            url_for("build.action_view"),
+            data=dict(
+                action="01_activate",
+                rowid=[build.id],
+                csrf_token=token.decode(),
+            ),
+        )
+        self.assert302(response)
+        db.session.expire_all()
+        self.assertTrue(db.session.get(Build, build.id).active)
 
 
 class VersionTestCase(_AdminActionTestMixin, BaseTestCase):
@@ -868,6 +905,33 @@ class BuildTestCase(_AdminActionTestMixin, BaseTestCase):
                 data=dict(action="08_unsign", rowid=[build.id]),
             )
         self.assert403(response)
+
+    def test_developer_actions_are_scoped_to_maintained_packages(self):
+        other_inactive = BuildFactory(signed=True, active=False)
+        other_active = BuildFactory(signed=True, active=True)
+        own_package = PackageFactory()
+        own_build = BuildFactory(
+            version__package=own_package, signed=True, active=False
+        )
+        db.session.commit()
+        with self.logged_user("developer") as user:
+            own_package.maintainers.append(user)
+            db.session.commit()
+            self.client.post(
+                url_for("build.action_view"),
+                data=dict(
+                    action="01_activate",
+                    rowid=[other_inactive.id, own_build.id],
+                ),
+            )
+            self.client.post(
+                url_for("build.action_view"),
+                data=dict(action="02_deactivate", rowid=[other_active.id]),
+            )
+        db.session.expire_all()
+        self.assertFalse(db.session.get(Build, other_inactive.id).active)
+        self.assertTrue(db.session.get(Build, other_active.id).active)
+        self.assertTrue(db.session.get(Build, own_build.id).active)
 
     def test_developer_sees_only_maintainer_builds(self):
         with self.logged_user("developer") as user:

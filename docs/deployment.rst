@@ -26,7 +26,14 @@ A minimal production config file looks like this:
 .. code-block:: python
 
     SECRET_KEY = "replace-with-a-long-random-string"
+    SECURITY_PASSWORD_SALT = "replace-with-another-long-random-string"
     SQLALCHEMY_DATABASE_URI = "postgresql+psycopg2://spkrepo:password@db/spkrepo"
+
+    # Session hardening (serve production over HTTPS)
+    SESSION_COOKIE_SECURE = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+    REMEMBER_COOKIE_SECURE = True
+    PREFERRED_URL_SCHEME = "https"
 
     # Celery. This dict *replaces* the built-in default, so keep the keys the
     # admin Task Status page relies on (result_backend) plus the queues and
@@ -71,7 +78,7 @@ A minimal production config file looks like this:
     # GPG signing
     GNUPG_PATH = "/path/to/gnupg-home"
     GNUPG_FINGERPRINT = "ABCDEF1234567890"
-    GNUPG_TIMESTAMP_URL = "http://timestamp.synology.com/timestamp.php"
+    GNUPG_TIMESTAMP_URL = "https://timestamp.synology.com/timestamp.php"
 
 Container images
 ----------------

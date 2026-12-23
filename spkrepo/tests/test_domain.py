@@ -81,6 +81,11 @@ class TestSharedKernel:
         # The parser still recovers the target firmware.
         assert shared_kernel.parse_filename_target(name) == (42661, False)
 
+    @pytest.mark.parametrize("bad_code", ["../escape", "a/b", "a\\b", "a b"])
+    def test_build_filename_rejects_unsafe_arch_code(self, bad_code):
+        with pytest.raises(ValueError):
+            shared_kernel.build_filename("pkg", 1, 42661, [bad_code])
+
     def test_build_filename_truncation_preserves_noarch(self):
         archs = ["x86_64", *[f"longarch{i:02d}xxxx" for i in range(40)], "noarch"]
         name = shared_kernel.build_filename("pkg", 1, 42661, archs)

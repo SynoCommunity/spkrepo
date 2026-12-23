@@ -71,6 +71,9 @@ MAX_BUILD_FILENAME = 240
 _ARCH_TOKEN_LEN = 8
 
 
+_ARCH_CODE_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
 def _arch_token(arch_codes: list[str]) -> str:
     """Short deterministic token for an arch set (uniqueness on truncation)."""
     joined = "-".join(arch_codes)
@@ -90,6 +93,9 @@ def build_filename(
     only arch token the filename parser reads (target_noarch), so it is kept
     first and never truncated.
     """
+    for code in arch_codes:
+        if not isinstance(code, str) or not _ARCH_CODE_RE.fullmatch(code):
+            raise ValueError(f"Invalid architecture code: {code!r}")
     stem = f"{package_name}.v{version}.f{firmware_build}"
     full = f"{stem}[{'-'.join(arch_codes)}].spk"
     if len(full.encode("utf-8")) <= MAX_BUILD_FILENAME:

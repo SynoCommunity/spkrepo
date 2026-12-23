@@ -82,8 +82,8 @@
       {% for version in (display_versions if display_versions is not none else package.versions)|reverse %}
       {% set build_groups = version_build_groups[version.id] if version_build_groups is not none else version.builds_per_dsm %}
       <dl>
-        <dt>Version {{ version.version_string | safe }}{% if version.report_url %} <span class="badge badge-danger">beta</span>{% endif %}</dt>
-        <dd>{{ version.builds[0].changelog | safe }}</dd>
+        <dt>Version {{ version.version_string }}{% if version.report_url %} <span class="badge badge-danger">beta</span>{% endif %}</dt>
+        <dd>{{ version.builds[0].changelog }}</dd>
         <dt>Date</dt>
         <dd>{{ version.insert_date.replace(microsecond=0) }}</dd>
         <dt>Architectures</dt>
