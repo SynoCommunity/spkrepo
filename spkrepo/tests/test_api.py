@@ -149,6 +149,13 @@ class PackagesTestCase(BaseTestCase):
         response = self.client.post(url_for("api.packages"))
         self.assert401(response)
 
+    def test_post_rate_limited(self):
+        for _ in range(60):
+            response = self.client.post(url_for("api.packages"))
+            self.assert401(response)
+        response = self.client.post(url_for("api.packages"))
+        self.assertEqual(response.status_code, 429)
+
     def test_post_simple_user(self):
         # A user with a valid api_key but no developer role must be rejected.
         user = UserFactory(roles=[])

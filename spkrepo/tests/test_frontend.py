@@ -24,6 +24,19 @@ from spkrepo.views.frontend import TURNSTILE_VERIFY_URL, _verify_turnstile_token
 
 
 class IndexTestCase(BaseTestCase):
+    def test_security_headers(self):
+        response = self.client.get(url_for("frontend.index"))
+        self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(response.headers["X-Frame-Options"], "SAMEORIGIN")
+        self.assertEqual(
+            response.headers["Referrer-Policy"], "strict-origin-when-cross-origin"
+        )
+        self.assertNotIn("Strict-Transport-Security", response.headers)
+        secure = self.client.get(
+            url_for("frontend.index"), base_url="https://localhost"
+        )
+        self.assertIn("Strict-Transport-Security", secure.headers)
+
     def test_get_anonymous(self):
         response = self.client.get(url_for("frontend.index"))
         self.assert200(response)
