@@ -187,8 +187,8 @@ def create_app(config=None, register_blueprints=True, init_admin=True):
     app.extensions["celery"] = celery
 
     @app.after_request
-    def set_cache_control(response):
-        """Set Cache-Control: no-store for auth/admin pages, public for catalog."""
+    def set_response_headers(response):
+        """Set cache and security headers on every response."""
         endpoint = request.endpoint or ""
 
         if (
