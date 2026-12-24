@@ -151,6 +151,20 @@ class CatalogTestCase(BaseTestCase):
         self.assertIsInstance(entry["download_count"], int)
         self.assertIsInstance(entry["recent_download_count"], int)
 
+    def test_post_catalog_is_csrf_exempt(self):
+        self.app.config["WTF_CSRF_ENABLED"] = True
+        BuildFactory(
+            active=True,
+            version__report_url=None,
+            architectures=[Architecture.find("88f6281", syno=True)],
+            firmware_min=Firmware.find(1594),
+        )
+        db.session.commit()
+        packages = self._catalog_post(
+            dict(arch="88f6281", build="1594", language="enu")
+        )
+        self.assertEqual(len(packages), 1)
+
     def test_catalog_validation(self):
         cases = [
             (dict(build="1594", language="enu"), 400),
