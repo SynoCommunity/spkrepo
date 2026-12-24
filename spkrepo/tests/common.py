@@ -408,7 +408,7 @@ class BaseTestCase(TestCase):
         )
 
     def logout(self):
-        return self.client.get(url_for("security.logout"), follow_redirects=True)
+        return self.client.post(url_for("security.logout"), follow_redirects=True)
 
     def create_user(self, *args, **kwargs):
         user = UserFactory(

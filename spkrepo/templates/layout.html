@@ -62,7 +62,14 @@
             {% endif %}
             {%- for endpoint, caption in right_nav %}
             <li class="nav-item{% if endpoint == request.endpoint %} active{% endif %}">
+              {% if endpoint == 'security.logout' %}
+              <form method="post" action="{{ url_for(endpoint) }}" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="nav-link btn btn-link">{{ caption }}</button>
+              </form>
+              {% else %}
               <a class="nav-link" href="{{ url_for(endpoint) }}">{{ caption }}</a>
+              {% endif %}
             </li>
             {% endfor %}
           </ul>

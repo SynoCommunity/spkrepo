@@ -52,6 +52,25 @@ class IndexTestCase(BaseTestCase):
             self.assertIn("Logout", response_data)
             self.assertIn("Profile", response_data)
 
+    def test_logout_form_posts_with_csrf_and_clears_session(self):
+        user = self.create_user("developer")
+        self.login(user.email, user.orig_pass)
+        self.app.config["WTF_CSRF_ENABLED"] = True
+        page = self.client.get(url_for("frontend.index"))
+        html = fromstring(page.data.decode())
+        form = next(
+            form for form in html.forms if form.action == url_for("security.logout")
+        )
+        self.assertEqual(form.method, "POST")
+        token = form.fields["csrf_token"]
+        response = self.client.post(
+            url_for("security.logout"),
+            data={"csrf_token": token},
+            follow_redirects=True,
+        )
+        self.assert200(response)
+        self.assert302(self.client.get(url_for("frontend.profile")))
+
 
 class PackagesTestCase(BaseTestCase):
     # Beta packages appear on the Packages page but without a 'beta' label
