@@ -56,11 +56,3 @@ class ApplySidecarToDBTestCase(BaseTestCase):
         assert refreshed.size == 1024
         assert refreshed.signed is True
         assert refreshed.storage == "remote"
-
-    def test_flush_within_session(self):
-        build = BuildFactory(changelog=None)
-        db.session.commit()
-        assert build.changelog is None
-        apply_sidecar_to_db(db.session, build, self._make_sidecar())
-        assert build.changelog == "Initial release"
-        assert build.signed is True

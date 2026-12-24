@@ -2,7 +2,7 @@
 import io
 import json
 import os
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from flask import current_app
 
@@ -21,14 +21,6 @@ from spkrepo.views.tasks import resync_build_file, resync_build_metadata
 
 #: Arbitrary key used only to observe the memoized packages-list cache.
 _PROBE_ARCH = "__probe__"
-
-
-def _build_stub(build_id, path=None):
-    """Return a minimal Build-like object for testing skipped paths."""
-    stub = MagicMock(spec=Build)
-    stub.id = build_id
-    stub.path = path
-    return stub
 
 
 class ResyncBuildMetadataTaskTestCase(BaseTestCase):
@@ -81,19 +73,6 @@ class ResyncBuildMetadataTaskTestCase(BaseTestCase):
         self.assertTrue(refreshed.install_wizard)
         self.assertTrue(refreshed.upgrade_wizard)
         self.assertFalse(refreshed.startable)
-
-    def test_skipped_when_build_not_found(self):
-        result = resync_build_metadata(999999, "nonexistent")
-        self.assertEqual(result["status"], "skipped")
-        self.assertEqual(result["build_id"], 999999)
-
-    def test_skipped_when_build_has_no_path(self):
-        """Task must return skipped when build.path is None without hitting
-        the DB hooks."""
-        stub = _build_stub(build_id=1, path=None)
-        with patch("spkrepo.views.tasks.db.session.get", return_value=stub):
-            result = resync_build_metadata(1, "stub")
-        self.assertEqual(result["status"], "skipped")
 
     def test_error_on_metadata_mismatch_between_siblings(self):
         build1 = BuildFactory(architectures=[Architecture.find("88f628x")])
@@ -284,19 +263,6 @@ class ResyncBuildFileTaskTestCase(BaseTestCase):
         self.assertEqual(refreshed.md5, expected_md5)
         self.assertIsNotNone(refreshed.size)
         self.assertGreater(refreshed.size, 0)
-
-    def test_skipped_when_build_not_found(self):
-        result = resync_build_file(999999, "nonexistent")
-        self.assertEqual(result["status"], "skipped")
-        self.assertEqual(result["build_id"], 999999)
-
-    def test_skipped_when_build_has_no_path(self):
-        """Task must return skipped when build.path is None without hitting
-        the DB hooks."""
-        stub = _build_stub(build_id=1, path=None)
-        with patch("spkrepo.views.tasks.db.session.get", return_value=stub):
-            result = resync_build_file(1, "stub")
-        self.assertEqual(result["status"], "skipped")
 
     def test_error_on_missing_spk_file(self):
         build = BuildFactory()

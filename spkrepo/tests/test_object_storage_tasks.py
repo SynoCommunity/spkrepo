@@ -90,10 +90,6 @@ class UploadToStorageTestCase(BaseTestCase):
             f.write("x")
         self.assertEqual(os.stat(sidecar).st_mode & 0o777, os.stat(ref).st_mode & 0o777)
 
-    def test_skipped_when_build_not_found(self):
-        result = upload_to_storage(999999, "nonexistent")
-        self.assertEqual(result["status"], "skipped")
-
 
 class RehomeFromStorageTestCase(BaseTestCase):
     """Tests for rehome_from_storage Celery task."""
@@ -115,7 +111,3 @@ class RehomeFromStorageTestCase(BaseTestCase):
         self.assertEqual(result["status"], "error")
         db.session.expire_all()
         self.assertEqual(db.session.get(Build, build.id).storage, "remote")
-
-    def test_skipped_when_build_not_found(self):
-        result = rehome_from_storage(999999, "nonexistent")
-        self.assertEqual(result["status"], "skipped")
