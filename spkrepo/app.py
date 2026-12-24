@@ -128,9 +128,10 @@ def create_app(config=None, register_blueprints=True, init_admin=True):
     db.init_app(app)
     migrate.init_app(app, db, directory=app.config["MIGRATE_DIRECTORY"])
 
-    # CSRF (before Flask-Security; exempt the Basic-auth API blueprint)
+    # CSRF (before Flask-Security; exempt Basic-auth API and public POST catalog)
     csrf.init_app(app)
     csrf.exempt(api)
+    csrf.exempt(nas)
 
     # Auth
     security.init_app(app, user_datastore, register_form=SpkrepoRegisterForm)
