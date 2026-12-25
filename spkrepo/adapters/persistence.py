@@ -71,7 +71,7 @@ def apply_info_from_spk(session, build, spk, md5_hash):
         subsequent error causes the caller to roll back the session, any newly
         written icon files will be left on disk. Callers that require strict
         atomicity should handle cleanup themselves (e.g. via
-        :func:`~spkrepo.views.api._cleanup_on_failure`).
+        :func:`~spkrepo.adapters.upload_files._cleanup_on_failure`).
 
     .. note::
         This function calls ``session.flush()`` at the end to push all pending

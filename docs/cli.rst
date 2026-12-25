@@ -22,6 +22,9 @@ Commands
 
 **populate_db**
     Populate the database with sample packages, for local development.
+    Uses the development-only ``tests.factories`` module, so it requires a
+    source checkout with development dependencies installed (not the
+    installed wheel).
 
 **depopulate_db**
     Delete all packages from the database and file system. Refuses to
