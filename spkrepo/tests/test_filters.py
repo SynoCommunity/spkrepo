@@ -1,5 +1,10 @@
 # -*- coding: utf-8 -*-
-from spkrepo.filters import abbreviate_number, is_hidden_field, sort_fields
+from spkrepo.filters import (
+    abbreviate_number,
+    is_hidden_field,
+    render_changelog,
+    sort_fields,
+)
 
 
 class TestIsHiddenField:
@@ -90,3 +95,26 @@ class TestAbbreviateNumber:
 
     def test_float_input(self):
         assert abbreviate_number(1500.5) == "1.5K"
+
+
+class TestRenderChangelog:
+    def test_preserves_safe_formatting_and_links(self):
+        rendered = render_changelog(
+            '<b>Bold</b><br/><a href="https://example.com" target="_blank">link</a>'
+        )
+        assert rendered == (
+            "<b>Bold</b><br>"
+            '<a href="https://example.com" target="_blank" '
+            'rel="noopener noreferrer">link</a>'
+        )
+
+    def test_strips_active_content(self):
+        rendered = render_changelog(
+            "<script>alert(1)</script><img src=x onerror=alert(1)>"
+            '<a href="javascript:alert(1)">bad</a>'
+        )
+        assert rendered == '<a rel="noopener noreferrer">bad</a>'
+
+    def test_empty_values(self):
+        assert render_changelog(None) == ""
+        assert render_changelog("") == ""

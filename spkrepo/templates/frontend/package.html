@@ -83,7 +83,7 @@
       {% set build_groups = version_build_groups[version.id] if version_build_groups is not none else version.builds_per_dsm %}
       <dl>
         <dt>Version {{ version.version_string }}{% if version.report_url %} <span class="badge badge-danger">beta</span>{% endif %}</dt>
-        <dd>{{ version.builds[0].changelog }}</dd>
+        <dd>{{ version.builds[0].changelog | render_changelog }}</dd>
         <dt>Date</dt>
         <dd>{{ version.insert_date.replace(microsecond=0) }}</dd>
         <dt>Architectures</dt>
