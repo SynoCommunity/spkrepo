@@ -917,17 +917,19 @@ class BuildTestCase(_AdminActionTestMixin, BaseTestCase):
         with self.logged_user("developer") as user:
             own_package.maintainers.append(user)
             db.session.commit()
-            self.client.post(
+            activate = self.client.post(
                 url_for("build.action_view"),
                 data=dict(
                     action="01_activate",
                     rowid=[other_inactive.id, own_build.id],
                 ),
             )
-            self.client.post(
+            self.assert302(activate)
+            deactivate = self.client.post(
                 url_for("build.action_view"),
                 data=dict(action="02_deactivate", rowid=[other_active.id]),
             )
+            self.assert302(deactivate)
         db.session.expire_all()
         self.assertFalse(db.session.get(Build, other_inactive.id).active)
         self.assertTrue(db.session.get(Build, other_active.id).active)
