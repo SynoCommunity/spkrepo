@@ -38,14 +38,17 @@ Layers
     ``spkrepo.domain.ports``. See :doc:`utils`.
 
 **Composition** (``spkrepo.composition``)
-    Small composition-root helpers that wire concrete adapters to application
-    use cases so transports do not import I/O adapters directly.
+    Small composition-root helpers that wire concrete use-case I/O adapters
+    (stores, task/upload files, log source) to application use cases.
 
 **Transports**
     Flask blueprints and Celery tasks in :doc:`operations` (``views/``,
-    ``cli.py``). They resolve infrastructure state, compose adapters, call the
-    application layer, and map typed outcomes/errors to HTTP flashes, status
-    codes, or task result payloads.
+    ``cli.py``). They resolve infrastructure state, call the application and
+    domain layers, and map typed outcomes/errors to HTTP flashes, status codes,
+    or task result payloads. They may import the thin read repositories
+    (``package_repository``, ``catalog_repository``, ``admin_repository``) and
+    the SPK parser/validator (``spk_io``) directly; other use-case I/O adapters
+    are wired through :mod:`spkrepo.composition`.
 
 Where things live
 -----------------
@@ -81,7 +84,8 @@ Where things live
 +---------------------------+-----------------------------------------------------------------------------+
 | Lookups / writers         | ``adapters.repositories``, ``adapters.persistence``                         |
 +---------------------------+-----------------------------------------------------------------------------+
-| Read repositories         | ``adapters.package_repository``, ``adapters.catalog_repository``            |
+| Read repositories         | ``adapters.package_repository``, ``adapters.catalog_repository``,           |
+|                           | ``adapters.admin_repository``                                               |
 +---------------------------+-----------------------------------------------------------------------------+
 | Task I/O adapters         | ``adapters.task_store``, ``adapters.task_files``                            |
 +---------------------------+-----------------------------------------------------------------------------+
@@ -98,7 +102,13 @@ Where things live
 
 Testing
 -------
-Tests mirror the layering: ``test_domain`` / ``test_application`` are pure
-units (no app, DB, or I/O), the remaining suites are integration tests of
-one cross-boundary invariant each, and ``test_e2e`` covers two happy-path
-workflows end to end.
+Tests mirror the layering and the testing pyramid:
+
+- **Pure unit tests:** ``test_domain``, ``test_application``, and the
+  app-free helpers in ``test_filters`` (no Flask app, DB, or I/O).
+- **Architecture guards:** ``test_import_isolation`` enforces pure-layer
+  imports and the transport→adapter allowlist; ``test_celery_routing`` guards
+  task queue wiring.
+- **Integration tests:** the remaining suites exercise one cross-boundary
+  invariant each through Flask, SQLAlchemy, or an adapter.
+- **End-to-end tests:** ``test_e2e`` covers two happy-path workflows.

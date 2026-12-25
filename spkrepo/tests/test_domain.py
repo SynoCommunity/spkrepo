@@ -81,6 +81,14 @@ class TestSharedKernel:
         # The parser still recovers the target firmware.
         assert shared_kernel.parse_filename_target(name) == (42661, False)
 
+    @pytest.mark.parametrize("code", ["noarch", "x86_64", "armv7l", "a-b"])
+    def test_is_valid_arch_code_accepts_safe_codes(self, code):
+        assert shared_kernel.is_valid_arch_code(code) is True
+
+    @pytest.mark.parametrize("code", ["../escape", "a/b", "a\\b", "a b", "", None])
+    def test_is_valid_arch_code_rejects_unsafe_codes(self, code):
+        assert shared_kernel.is_valid_arch_code(code) is False
+
     @pytest.mark.parametrize("bad_code", ["../escape", "a/b", "a\\b", "a b"])
     def test_build_filename_rejects_unsafe_arch_code(self, bad_code):
         with pytest.raises(ValueError):

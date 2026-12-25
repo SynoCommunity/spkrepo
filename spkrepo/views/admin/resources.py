@@ -11,10 +11,11 @@ from flask_admin.form import ImageUploadField
 from flask_security import current_user
 from markupsafe import Markup
 from sqlalchemy.exc import SQLAlchemyError
-from wtforms import PasswordField
+from wtforms import PasswordField, ValidationError
 from wtforms.validators import Regexp
 
 from ...adapters.spk_io import SPK
+from ...domain.shared_kernel import is_valid_arch_code
 from ...ext import db
 from ...models import Architecture, Firmware, Screenshot, Service, User
 from ..frontend import invalidate_packages_cache
@@ -98,6 +99,12 @@ class UserView(ModelView):
             flash("Failed to deactivate users. Please check the logs.", "error")
 
 
+def _validate_arch_code(form, field):
+    """WTForms adapter for the domain architecture-code rule."""
+    if not is_valid_arch_code(field.data):
+        raise ValidationError("Invalid architecture code.")
+
+
 class ArchitectureView(ModelView):
     """View for :class:`~spkrepo.models.Architecture`"""
 
@@ -112,7 +119,7 @@ class ArchitectureView(ModelView):
 
     form_excluded_columns = "builds"
     form_args = {
-        "code": {"validators": [Regexp(r"^[A-Za-z0-9_-]+$")]},
+        "code": {"validators": [_validate_arch_code]},
     }
 
     list_template = "admin/model/download_stats_list.html"

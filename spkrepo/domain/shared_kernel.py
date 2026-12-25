@@ -74,6 +74,11 @@ _ARCH_TOKEN_LEN = 8
 _ARCH_CODE_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
+def is_valid_arch_code(code: str) -> bool:
+    """Return True when *code* is safe to embed in a build filename."""
+    return isinstance(code, str) and bool(_ARCH_CODE_RE.fullmatch(code))
+
+
 def _arch_token(arch_codes: list[str]) -> str:
     """Short deterministic token for an arch set (uniqueness on truncation)."""
     joined = "-".join(arch_codes)
@@ -94,7 +99,7 @@ def build_filename(
     first and never truncated.
     """
     for code in arch_codes:
-        if not isinstance(code, str) or not _ARCH_CODE_RE.fullmatch(code):
+        if not is_valid_arch_code(code):
             raise ValueError(f"Invalid architecture code: {code!r}")
     stem = f"{package_name}.v{version}.f{firmware_build}"
     full = f"{stem}[{'-'.join(arch_codes)}].spk"

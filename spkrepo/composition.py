@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Composition root: wire concrete adapters to application use cases.
+"""Composition root: wire concrete use-case adapters to application use cases.
 
-Transports (CLI, Flask views, Celery tasks) call these helpers instead of
-importing SQLAlchemy/S3/filesystem adapters directly. Application modules
-remain infrastructure-free.
+Transports (CLI, Flask views, Celery tasks) call these helpers for use-case
+I/O instead of importing store/file/S3 adapters directly. Read-only query
+repositories and the SPK parser remain transport-importable exceptions.
+Application modules remain infrastructure-free.
 """
 
 from .adapters.download_stats import SqlAlchemyDownloadStatStore
