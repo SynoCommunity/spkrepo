@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Pure client-IP resolution. Adapter (net.py) supplies headers/remote_addr."""
+"""Pure client-IP resolution. Adapter (adapters.net) supplies headers/remote_addr."""
 
 
 def resolve_client_ip(headers: dict, remote_addr: str | None) -> str:
@@ -7,7 +7,7 @@ def resolve_client_ip(headers: dict, remote_addr: str | None) -> str:
 
     Header lookup is case-insensitive (Werkzeug normalises
     'Fastly-Client-IP' to 'Fastly-Client-Ip', so exact-case matching fails).
-    ``CF-Connecting-IP`` is deliberately untrusted (see net.py adapter).
+    ``CF-Connecting-IP`` is deliberately untrusted (see adapters.net adapter).
     """
     lowered = {str(k).lower(): (v or "") for k, v in dict(headers).items()}
     fastly_ip = (lowered.get("fastly-client-ip") or "").strip()

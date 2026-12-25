@@ -14,15 +14,15 @@ from flask_security import current_user
 from markupsafe import Markup
 from wtforms.validators import Regexp
 
-from ... import storage as storage_service
-from ...adapters.admin_repository import (
+from ...composition import (
+    SPK,
     filter_archived,
     package_arch_breakdown,
     package_firmware_breakdown,
     package_list_query,
-    users_with_role,
 )
-from ...adapters.spk_io import SPK
+from ...composition import storage as storage_service
+from ...composition import users_with_role
 from ...ext import db
 from ...models import Build, Package, PackageDownloadCounts, Version
 from ..frontend import invalidate_packages_cache

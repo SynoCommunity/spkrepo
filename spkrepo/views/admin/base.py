@@ -9,8 +9,8 @@ import uuid
 from flask import current_app, flash, session
 from markupsafe import Markup
 
-from ... import storage as storage_service
-from ...adapters.spk_io import SPK
+from ...composition import SPK
+from ...composition import storage as storage_service
 from ...ext import cache, db
 from ..frontend import invalidate_packages_cache
 from ..nas import clear_catalog_cache

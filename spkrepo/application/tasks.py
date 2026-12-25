@@ -8,11 +8,10 @@ storage cleanup. Pure of Flask, SQLAlchemy, filesystem and network imports.
 
 import os
 from dataclasses import dataclass
-from typing import Protocol
 
-from ..domain.ports import CachePort, CdnPort, StoragePort
 from ..domain.storage_policy import should_attempt_upload
 from ..domain.versions import extract_sidecar_metadata, extract_version_metadata
+from .ports import BuildFiles, BuildTaskStore, CachePort, CdnPort, StoragePort
 
 
 @dataclass(frozen=True)
@@ -37,78 +36,6 @@ class TaskOutcome:
         if self.error is not None:
             result["error"] = self.error
         return result
-
-
-class BuildTaskStore(Protocol):
-    """Build persistence gateway used by background task use cases."""
-
-    def get_build(self, build_id: int):
-        """Return the Build for ``build_id``, or None."""
-        ...
-
-    def siblings(self, build):
-        """Return the other builds belonging to the same version."""
-        ...
-
-    def apply_sidecar(self, build, sidecar: dict) -> None:
-        """Apply sidecar metadata to the build and its version."""
-        ...
-
-    def apply_spk_metadata(self, build, spk, md5: str) -> None:
-        """Apply parsed SPK metadata and checksum to the build/version."""
-        ...
-
-    def commit(self) -> None:
-        """Commit the current unit of work."""
-        ...
-
-    def rollback(self) -> None:
-        """Roll back the current unit of work."""
-        ...
-
-
-class BuildFiles(Protocol):
-    """Local build-file, sidecar and SPK operations needed by tasks."""
-
-    def local_path(self, path: str) -> str:
-        """Return the absolute local path for a build-relative path."""
-        ...
-
-    def sidecar_exists(self, path: str) -> bool:
-        """Return True if ``path`` has a sidecar JSON file."""
-        ...
-
-    def read_sidecar(self, path: str) -> dict:
-        """Read and decode the sidecar JSON for ``path``."""
-        ...
-
-    def spk_exists(self, path: str) -> bool:
-        """Return True if the local SPK file exists."""
-        ...
-
-    def open_spk(self, path: str):
-        """Return a context manager yielding a parsed SPK document."""
-        ...
-
-    def spk_md5(self, path: str) -> str:
-        """Return the MD5 hex digest of the local SPK file."""
-        ...
-
-    def spk_size(self, path: str) -> int:
-        """Return the local SPK file size in bytes."""
-        ...
-
-    def write_upload_sidecar(self, path: str, object_key: str) -> dict:
-        """Scan the SPK, atomically write its upload sidecar and return it."""
-        ...
-
-    def remove_sidecar(self, path: str) -> None:
-        """Remove the sidecar JSON for ``path``."""
-        ...
-
-    def remove_spk(self, path: str) -> None:
-        """Remove the local SPK file."""
-        ...
 
 
 def resync_build_metadata(

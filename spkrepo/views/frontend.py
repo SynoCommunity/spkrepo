@@ -28,16 +28,16 @@ from flask_wtf import FlaskForm
 from wtforms import HiddenField, StringField, SubmitField, ValidationError
 from wtforms.validators import InputRequired, Length
 
-from ..adapters.package_repository import default_descriptions as _default_descriptions
-from ..adapters.package_repository import latest_version_rows as _latest_versions_query
-from ..adapters.package_repository import list_architecture_codes
-from ..adapters.package_repository import package_detail as _package_detail_query
+from ..composition import default_descriptions as _default_descriptions
+from ..composition import get_client_ip
+from ..composition import latest_version_rows as _latest_versions_query
+from ..composition import list_architecture_codes
+from ..composition import package_detail as _package_detail_query
 from ..domain.browsing import filter_package_versions
 from ..domain.browsing import resolve_arch_filter as _resolve_arch_selection
 from ..domain.registration import turnstile_response_ok
 from ..ext import cache, db
 from ..models import Architecture, user_datastore
-from ..net import get_client_ip
 
 frontend = Blueprint("frontend", __name__)
 

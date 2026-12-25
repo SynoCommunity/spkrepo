@@ -1,20 +1,67 @@
 # -*- coding: utf-8 -*-
-"""Composition root: wire concrete use-case adapters to application use cases.
+"""Composition root: single wiring point between transports and adapters.
 
-Transports (CLI, Flask views, Celery tasks) call these helpers for use-case
-I/O instead of importing store/file/S3 adapters directly. Read-only query
-repositories and the SPK parser remain transport-importable exceptions.
-Application modules remain infrastructure-free.
+Transports (CLI, Flask views, Celery tasks) import use-case helpers, read
+projections, and parser adapters from here rather than importing concrete
+adapters directly. Application modules remain infrastructure-free.
 """
 
+from .adapters import storage
+from .adapters.admin_repository import (
+    admin_download_charts,
+    admin_index_stats,
+    filter_archived,
+    package_arch_breakdown,
+    package_firmware_breakdown,
+    package_list_query,
+    users_with_role,
+)
+from .adapters.catalog_repository import (
+    architecture_exists,
+    catalog_major_for_build,
+    language_exists,
+    load_catalog_builds,
+)
 from .adapters.download_stats import SqlAlchemyDownloadStatStore
 from .adapters.log_source import S3LogSource
+from .adapters.net import get_client_ip
+from .adapters.package_repository import (
+    default_descriptions,
+    latest_version_rows,
+    list_architecture_codes,
+    package_detail,
+)
+from .adapters.spk_io import SPK
 from .adapters.task_files import LocalTaskFiles
 from .adapters.task_store import SqlAlchemyBuildTaskStore
 from .adapters.upload_files import LocalUploadFiles
 from .adapters.upload_store import SqlAlchemyUploadStore
 from .application.ingest import ingest_download_logs
 from .application.upload import create_upload
+
+__all__ = [
+    "SPK",
+    "admin_download_charts",
+    "admin_index_stats",
+    "architecture_exists",
+    "catalog_major_for_build",
+    "default_descriptions",
+    "filter_archived",
+    "get_client_ip",
+    "language_exists",
+    "latest_version_rows",
+    "list_architecture_codes",
+    "load_catalog_builds",
+    "package_arch_breakdown",
+    "package_detail",
+    "package_firmware_breakdown",
+    "package_list_query",
+    "run_ingest_downloads",
+    "run_upload",
+    "storage",
+    "task_adapters",
+    "users_with_role",
+]
 
 
 def run_ingest_downloads(session, engine, config, cache_invalidator):

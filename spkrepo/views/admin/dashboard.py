@@ -7,7 +7,7 @@ from flask_admin import AdminIndexView, BaseView, expose
 from flask_security import current_user
 from flask_wtf.csrf import generate_csrf
 
-from ...adapters.admin_repository import admin_download_charts, admin_index_stats
+from ...composition import admin_download_charts, admin_index_stats
 from ...ext import celery
 from .base import _clear_task_ids, _get_task_ids
 

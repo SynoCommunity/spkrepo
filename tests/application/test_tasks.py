@@ -1,0 +1,719 @@
+# -*- coding: utf-8 -*-
+"""Pure unit tests for spkrepo.application.tasks."""
+
+from contextlib import contextmanager
+from types import SimpleNamespace
+
+import pytest
+
+from spkrepo.application.tasks import (
+    TaskOutcome,
+    rehome_from_storage,
+    resync_build_file,
+    resync_build_metadata,
+    upload_to_storage,
+)
+
+
+def _build(build_id, path, **attrs):
+    defaults = {
+        "id": build_id,
+        "path": path,
+        "storage": "local",
+        "signed": False,
+        "md5": None,
+        "size": None,
+    }
+    defaults.update(attrs)
+    return SimpleNamespace(**defaults)
+
+
+class _FakeSPK:
+    def __init__(self, info, license=None, md5="digest"):
+        self.info = info
+        self.license = license
+        self._md5 = md5
+        self.calculate_md5_calls = 0
+
+    def calculate_md5(self):
+        self.calculate_md5_calls += 1
+        return self._md5
+
+
+class _FakeTaskStore:
+    def __init__(
+        self,
+        builds=None,
+        siblings=None,
+        errors=None,
+    ):
+        self.builds = builds or {}
+        self._siblings = siblings or {}
+        self.errors = errors or {}
+        self.commits = 0
+        self.rollbacks = 0
+        self.applied_sidecars = []
+        self.applied_spks = []
+
+    def _raise(self, operation):
+        exc = self.errors.get(operation)
+        if exc is not None:
+            raise exc
+
+    def get_build(self, build_id):
+        self._raise("get_build")
+        return self.builds.get(build_id)
+
+    def siblings(self, build):
+        self._raise("siblings")
+        return self._siblings.get(build.id, [])
+
+    def apply_sidecar(self, build, sidecar):
+        self._raise("apply_sidecar")
+        self.applied_sidecars.append((build, sidecar))
+
+    def apply_spk_metadata(self, build, spk, md5):
+        self._raise("apply_spk_metadata")
+        self.applied_spks.append((build, spk, md5))
+
+    def commit(self):
+        self._raise("commit")
+        self.commits += 1
+
+    def rollback(self):
+        self.rollbacks += 1
+
+
+class _FakeTaskFiles:
+    def __init__(
+        self,
+        sidecars=None,
+        spks=None,
+        existing_spks=None,
+        md5="digest",
+        size=42,
+        upload_sidecar=None,
+        errors=None,
+    ):
+        self.sidecars = sidecars or {}
+        self.spks = spks or {}
+        self.existing_spks = set(
+            existing_spks if existing_spks is not None else self.spks
+        )
+        self.md5 = md5
+        self.size = size
+        self.upload_sidecar = upload_sidecar or {
+            "calculated": {"md5": "uploaded-md5", "size": 99},
+            "derived": {},
+            "info": {},
+        }
+        self.errors = errors or {}
+        self.opened_spks = []
+        self.read_sidecars = []
+        self.md5_calls = []
+        self.size_calls = []
+        self.written = []
+        self.removed_sidecars = []
+        self.removed_spks = []
+
+    def _raise(self, operation):
+        exc = self.errors.get(operation)
+        if exc is not None:
+            raise exc
+
+    def local_path(self, path):
+        return f"/data/{path}"
+
+    def sidecar_exists(self, path):
+        return path in self.sidecars
+
+    def read_sidecar(self, path):
+        self._raise("read_sidecar")
+        self.read_sidecars.append(path)
+        return self.sidecars[path]
+
+    def spk_exists(self, path):
+        return path in self.existing_spks
+
+    @contextmanager
+    def open_spk(self, path):
+        self._raise("open_spk")
+        self.opened_spks.append(path)
+        yield self.spks[path]
+
+    def spk_md5(self, path):
+        self._raise("spk_md5")
+        self.md5_calls.append(path)
+        return self.md5
+
+    def spk_size(self, path):
+        self._raise("spk_size")
+        self.size_calls.append(path)
+        return self.size
+
+    def write_upload_sidecar(self, path, object_key):
+        self._raise("write_upload_sidecar")
+        self.written.append((path, object_key))
+        self.sidecars[path] = self.upload_sidecar
+        return self.upload_sidecar
+
+    def remove_sidecar(self, path):
+        self._raise("remove_sidecar")
+        self.sidecars.pop(path, None)
+        self.removed_sidecars.append(path)
+
+    def remove_spk(self, path):
+        self._raise("remove_spk")
+        self.existing_spks.discard(path)
+        self.removed_spks.append(path)
+
+
+class _FakeStorage:
+    def __init__(self, upload_result=True, download_result=True, errors=None):
+        self.upload_result = upload_result
+        self.download_result = download_result
+        self.errors = errors or {}
+        self.uploads = []
+        self.downloads = []
+        self.deletes = []
+
+    def _raise(self, operation):
+        exc = self.errors.get(operation)
+        if exc is not None:
+            raise exc
+
+    def upload(self, local_path, object_key):
+        self._raise("upload")
+        self.uploads.append((local_path, object_key))
+        return self.upload_result
+
+    def download(self, object_key, local_path):
+        self._raise("download")
+        self.downloads.append((object_key, local_path))
+        return self.download_result
+
+    def delete(self, object_key):
+        self._raise("delete")
+        self.deletes.append(object_key)
+
+
+class _FakeCdn:
+    def __init__(self):
+        self.purges = []
+
+    def purge_cdn(self, url_path):
+        self.purges.append(url_path)
+
+
+class _FakeCache:
+    def __init__(self):
+        self.packages = 0
+        self.catalog = 0
+
+    def invalidate_packages(self):
+        self.packages += 1
+
+    def invalidate_catalog(self):
+        self.catalog += 1
+
+
+class TestTaskOutcome:
+    def test_to_dict_includes_only_populated_optionals(self):
+        assert TaskOutcome("ok", 1, "build").to_dict() == {
+            "status": "ok",
+            "build_id": 1,
+            "label": "build",
+        }
+        assert TaskOutcome(
+            "error", 2, "other", type="upload", error="failed"
+        ).to_dict() == {
+            "status": "error",
+            "build_id": 2,
+            "label": "other",
+            "type": "upload",
+            "error": "failed",
+        }
+
+
+class TestResyncBuildMetadataUseCase:
+    @pytest.mark.parametrize("build", [None, _build(1, None)])
+    def test_skipped_without_build_or_path(self, build):
+        store = _FakeTaskStore(builds={1: build} if build else {})
+        cache = _FakeCache()
+        result = resync_build_metadata(
+            1, "label", store=store, files=_FakeTaskFiles(), cache=cache
+        )
+        assert result == TaskOutcome("skipped", 1, "label")
+        assert store.commits == 0
+        assert cache.packages == 0 and cache.catalog == 0
+
+    def test_sidecar_path_applies_metadata_and_commits(self):
+        build = _build(1, "pkg/a.spk")
+        sidecar = {"info": {}, "derived": {}, "calculated": {}}
+        store = _FakeTaskStore(builds={1: build})
+        files = _FakeTaskFiles(sidecars={"pkg/a.spk": sidecar})
+        cache = _FakeCache()
+
+        result = resync_build_metadata(
+            1, "label", store=store, files=files, cache=cache
+        )
+
+        assert result == TaskOutcome("ok", 1, "label")
+        assert store.applied_sidecars == [(build, sidecar)]
+        assert store.applied_spks == []
+        assert store.commits == 1
+        assert cache.packages == 1 and cache.catalog == 1
+        assert files.opened_spks == []
+
+    def test_spk_path_compares_siblings_and_applies_md5(self):
+        same_info = {"version": "1.0.0-1", "displayname": "Same"}
+        build = _build(1, "pkg/a.spk")
+        own_spk = _FakeSPK(same_info, md5="own-md5")
+        sidecar_info = {"info": same_info, "derived": {"license": None}}
+        spk_objects = {
+            "pkg/a.spk": own_spk,
+            "pkg/spk.spk": _FakeSPK(same_info),
+        }
+        files = _FakeTaskFiles(
+            sidecars={"pkg/side.spk": sidecar_info},
+            spks=spk_objects,
+            existing_spks=set(spk_objects),
+        )
+        siblings = [
+            _build(1, "pkg/a.spk"),  # self: ignored
+            _build(2, "pkg/side.spk"),
+            _build(3, "pkg/spk.spk"),
+            _build(4, "pkg/missing.spk"),
+            _build(5, None),
+        ]
+        store = _FakeTaskStore(builds={1: build}, siblings={1: siblings})
+        cache = _FakeCache()
+
+        result = resync_build_metadata(
+            1, "label", store=store, files=files, cache=cache
+        )
+
+        assert result == TaskOutcome("ok", 1, "label")
+        assert files.opened_spks == ["pkg/a.spk", "pkg/spk.spk"]
+        assert own_spk.calculate_md5_calls == 1
+        assert store.applied_spks == [(build, own_spk, "own-md5")]
+        assert store.commits == 1
+        assert cache.packages == 1 and cache.catalog == 1
+
+    def test_spk_metadata_mismatch_aborts_and_rolls_back(self):
+        info = {"version": "1.0.0-1", "displayname": "Same"}
+        other = {"version": "1.0.0-1", "displayname": "Different"}
+        build = _build(1, "pkg/a.spk")
+        spks = {
+            "pkg/a.spk": _FakeSPK(info),
+            "pkg/other.spk": _FakeSPK(other),
+        }
+        files = _FakeTaskFiles(spks=spks, existing_spks=set(spks))
+        store = _FakeTaskStore(
+            builds={1: build}, siblings={1: [_build(2, "pkg/other.spk")]}
+        )
+        cache = _FakeCache()
+
+        result = resync_build_metadata(
+            1, "label", store=store, files=files, cache=cache
+        )
+
+        assert result.status == "error"
+        assert "mismatch" in result.error
+        assert "a.spk" in result.error and "other.spk" in result.error
+        assert store.rollbacks == 1
+        assert store.commits == 0
+        assert store.applied_spks == []
+        assert cache.packages == 0 and cache.catalog == 0
+
+    @pytest.mark.parametrize("exc", [ValueError("bad data"), FileNotFoundError("gone")])
+    def test_expected_errors_return_error_and_roll_back(self, exc):
+        build = _build(1, "pkg/a.spk")
+        store = _FakeTaskStore(builds={1: build}, errors={"apply_sidecar": exc})
+        files = _FakeTaskFiles(sidecars={"pkg/a.spk": {}})
+        cache = _FakeCache()
+
+        result = resync_build_metadata(
+            1, "label", store=store, files=files, cache=cache
+        )
+
+        assert result.status == "error"
+        assert result.error == str(exc)
+        assert store.rollbacks == 1
+        assert store.commits == 0
+        assert cache.packages == 0 and cache.catalog == 0
+
+    def test_unexpected_error_rolls_back_and_propagates_for_retry(self):
+        build = _build(1, "pkg/a.spk")
+        store = _FakeTaskStore(
+            builds={1: build}, errors={"commit": RuntimeError("db down")}
+        )
+        files = _FakeTaskFiles(sidecars={"pkg/a.spk": {}})
+        cache = _FakeCache()
+
+        with pytest.raises(RuntimeError, match="db down"):
+            resync_build_metadata(1, "label", store=store, files=files, cache=cache)
+
+        assert store.rollbacks == 1
+        assert cache.packages == 0 and cache.catalog == 0
+
+
+class TestResyncBuildFileUseCase:
+    @pytest.mark.parametrize("build", [None, _build(1, None)])
+    def test_skipped_without_build_or_path(self, build):
+        store = _FakeTaskStore(builds={1: build} if build else {})
+        result = resync_build_file(
+            1, "label", store=store, files=_FakeTaskFiles(), cache=_FakeCache()
+        )
+        assert result == TaskOutcome("skipped", 1, "label")
+        assert store.commits == 0
+
+    @pytest.mark.parametrize("use_sidecar", [True, False])
+    def test_success_from_sidecar_or_local_file(self, use_sidecar):
+        build = _build(1, "pkg/a.spk")
+        sidecars = (
+            {"pkg/a.spk": {"calculated": {"md5": "side-md5", "size": 7}}}
+            if use_sidecar
+            else {}
+        )
+        files = _FakeTaskFiles(
+            sidecars=sidecars, md5="file-md5", size=8, existing_spks={"pkg/a.spk"}
+        )
+        store = _FakeTaskStore(builds={1: build})
+        cache = _FakeCache()
+
+        result = resync_build_file(1, "label", store=store, files=files, cache=cache)
+
+        assert result == TaskOutcome("ok", 1, "label")
+        assert (build.md5, build.size) == (
+            ("side-md5", 7) if use_sidecar else ("file-md5", 8)
+        )
+        assert store.commits == 1
+        assert cache.packages == 1 and cache.catalog == 1
+
+    @pytest.mark.parametrize("exc", [ValueError("bad size"), FileNotFoundError("gone")])
+    def test_expected_errors_return_error_and_roll_back(self, exc):
+        build = _build(1, "pkg/a.spk")
+        store = _FakeTaskStore(builds={1: build})
+        files = _FakeTaskFiles(existing_spks={"pkg/a.spk"}, errors={"spk_size": exc})
+        cache = _FakeCache()
+
+        result = resync_build_file(1, "label", store=store, files=files, cache=cache)
+
+        assert result.status == "error"
+        assert result.error == str(exc)
+        assert store.rollbacks == 1
+        assert store.commits == 0
+        assert cache.packages == 0 and cache.catalog == 0
+
+    def test_unexpected_error_rolls_back_and_propagates_for_retry(self):
+        build = _build(1, "pkg/a.spk")
+        store = _FakeTaskStore(
+            builds={1: build}, errors={"commit": RuntimeError("db down")}
+        )
+        files = _FakeTaskFiles(
+            sidecars={"pkg/a.spk": {"calculated": {"md5": "m", "size": 1}}}
+        )
+        cache = _FakeCache()
+
+        with pytest.raises(RuntimeError, match="db down"):
+            resync_build_file(1, "label", store=store, files=files, cache=cache)
+
+        assert store.rollbacks == 1
+        assert cache.packages == 0 and cache.catalog == 0
+
+
+class TestUploadToStorageUseCase:
+    @pytest.mark.parametrize("build", [None, _build(1, None)])
+    def test_skipped_without_build_or_path(self, build):
+        store = _FakeTaskStore(builds={1: build} if build else {})
+        result = upload_to_storage(
+            1,
+            "label",
+            store=store,
+            files=_FakeTaskFiles(),
+            storage=_FakeStorage(),
+            cdn=_FakeCdn(),
+        )
+        assert result == TaskOutcome("skipped", 1, "label", type="upload")
+
+    @pytest.mark.parametrize(
+        "signed,existing,message",
+        [
+            (True, set(), "File not found on disk"),
+            (False, {"pkg/a.spk"}, "Build is not signed"),
+        ],
+    )
+    def test_preflight_errors(self, signed, existing, message):
+        build = _build(1, "pkg/a.spk", signed=signed)
+        store = _FakeTaskStore(builds={1: build})
+        files = _FakeTaskFiles(existing_spks=existing)
+        storage = _FakeStorage()
+        result = upload_to_storage(
+            1,
+            "label",
+            store=store,
+            files=files,
+            storage=storage,
+            cdn=_FakeCdn(),
+        )
+        assert result == TaskOutcome("error", 1, "label", type="upload", error=message)
+        assert files.written == []
+        assert storage.uploads == []
+
+    def test_remote_sidecar_skips_without_touching_files(self):
+        build = _build(1, "pkg/a.spk", signed=True, storage="remote")
+        store = _FakeTaskStore(builds={1: build})
+        files = _FakeTaskFiles(existing_spks={"pkg/a.spk"}, sidecars={"pkg/a.spk": {}})
+        storage = _FakeStorage()
+        result = upload_to_storage(
+            1,
+            "label",
+            store=store,
+            files=files,
+            storage=storage,
+            cdn=_FakeCdn(),
+        )
+        assert result == TaskOutcome(
+            "skipped",
+            1,
+            "label",
+            type="upload",
+            error="Already uploaded (sidecar exists)",
+        )
+        assert files.removed_sidecars == []
+        assert storage.uploads == []
+
+    def test_success_uploads_writes_sidecar_removes_local_and_purges(self):
+        build = _build(1, "pkg/a.spk", signed=True)
+        store = _FakeTaskStore(builds={1: build})
+        # Stale sidecar from an earlier failed local upload is dropped first.
+        files = _FakeTaskFiles(existing_spks={"pkg/a.spk"}, sidecars={"pkg/a.spk": {}})
+        storage = _FakeStorage()
+        cdn = _FakeCdn()
+
+        result = upload_to_storage(
+            1,
+            "label",
+            store=store,
+            files=files,
+            storage=storage,
+            cdn=cdn,
+        )
+
+        assert result == TaskOutcome("ok", 1, "label", type="upload")
+        assert files.removed_sidecars == ["pkg/a.spk"]
+        assert files.written == [("pkg/a.spk", "pkg/a.spk")]
+        assert storage.uploads == [("/data/pkg/a.spk", "pkg/a.spk")]
+        assert (build.md5, build.size, build.storage) == (
+            "uploaded-md5",
+            99,
+            "remote",
+        )
+        assert store.commits == 1
+        assert files.removed_spks == ["pkg/a.spk"]
+        assert cdn.purges == ["/pkg/a.spk"]
+
+    def test_upload_failure_cleans_sidecar_and_keeps_local(self):
+        build = _build(1, "pkg/a.spk", signed=True)
+        store = _FakeTaskStore(builds={1: build})
+        files = _FakeTaskFiles(existing_spks={"pkg/a.spk"})
+        storage = _FakeStorage(upload_result=False)
+        cdn = _FakeCdn()
+
+        result = upload_to_storage(
+            1,
+            "label",
+            store=store,
+            files=files,
+            storage=storage,
+            cdn=cdn,
+        )
+
+        assert result == TaskOutcome(
+            "error",
+            1,
+            "label",
+            type="upload",
+            error="Upload to Object Storage failed",
+        )
+        assert files.removed_sidecars == ["pkg/a.spk"]
+        assert store.commits == 0 and store.rollbacks == 0
+        assert files.removed_spks == []
+        assert cdn.purges == []
+        assert build.storage == "local"
+
+    def test_unexpected_error_rolls_back_and_removes_sidecar(self):
+        build = _build(1, "pkg/a.spk", signed=True)
+        store = _FakeTaskStore(builds={1: build})
+        files = _FakeTaskFiles(existing_spks={"pkg/a.spk"})
+        storage = _FakeStorage(errors={"upload": RuntimeError("boom")})
+        cdn = _FakeCdn()
+
+        result = upload_to_storage(
+            1,
+            "label",
+            store=store,
+            files=files,
+            storage=storage,
+            cdn=cdn,
+        )
+
+        assert result.status == "error"
+        assert result.type == "upload"
+        assert result.error == "boom"
+        assert store.rollbacks == 1
+        assert files.removed_sidecars == ["pkg/a.spk"]
+        assert files.removed_spks == []
+        assert cdn.purges == []
+
+    def test_sidecar_write_error_rolls_back_without_cleanup(self):
+        build = _build(1, "pkg/a.spk", signed=True)
+        store = _FakeTaskStore(builds={1: build})
+        files = _FakeTaskFiles(
+            existing_spks={"pkg/a.spk"},
+            errors={"write_upload_sidecar": ValueError("bad archive")},
+        )
+        storage = _FakeStorage()
+        cdn = _FakeCdn()
+
+        result = upload_to_storage(
+            1,
+            "label",
+            store=store,
+            files=files,
+            storage=storage,
+            cdn=cdn,
+        )
+
+        assert result == TaskOutcome(
+            "error",
+            1,
+            "label",
+            type="upload",
+            error="bad archive",
+        )
+        assert store.rollbacks == 1
+        assert store.commits == 0
+        assert files.removed_sidecars == []
+        assert storage.uploads == []
+        assert cdn.purges == []
+
+    def test_local_file_removal_oserror_is_ignored(self):
+        build = _build(1, "pkg/a.spk", signed=True)
+        store = _FakeTaskStore(builds={1: build})
+        files = _FakeTaskFiles(
+            existing_spks={"pkg/a.spk"}, errors={"remove_spk": OSError("busy")}
+        )
+        cdn = _FakeCdn()
+
+        result = upload_to_storage(
+            1,
+            "label",
+            store=store,
+            files=files,
+            storage=_FakeStorage(),
+            cdn=cdn,
+        )
+
+        assert result == TaskOutcome("ok", 1, "label", type="upload")
+        assert store.commits == 1
+        assert cdn.purges == ["/pkg/a.spk"]
+
+
+class TestRehomeFromStorageUseCase:
+    @pytest.mark.parametrize("build", [None, _build(1, None)])
+    def test_skipped_without_build_or_path(self, build):
+        store = _FakeTaskStore(builds={1: build} if build else {})
+        result = rehome_from_storage(
+            1,
+            "label",
+            store=store,
+            files=_FakeTaskFiles(),
+            storage=_FakeStorage(),
+            cdn=_FakeCdn(),
+            cache=_FakeCache(),
+        )
+        assert result == TaskOutcome("skipped", 1, "label", type="rehome")
+
+    @pytest.mark.parametrize("has_sidecar", [True, False])
+    def test_success_restores_local_build_and_invalidates_caches(self, has_sidecar):
+        build = _build(1, "pkg/a.spk", storage="remote")
+        store = _FakeTaskStore(builds={1: build})
+        files = _FakeTaskFiles(sidecars={"pkg/a.spk": {}} if has_sidecar else {})
+        storage = _FakeStorage(download_result=True)
+        cdn = _FakeCdn()
+        cache = _FakeCache()
+
+        result = rehome_from_storage(
+            1,
+            "label",
+            store=store,
+            files=files,
+            storage=storage,
+            cdn=cdn,
+            cache=cache,
+        )
+
+        assert result == TaskOutcome("ok", 1, "label", type="rehome")
+        assert storage.downloads == [("pkg/a.spk", "/data/pkg/a.spk")]
+        assert files.removed_sidecars == (["pkg/a.spk"] if has_sidecar else [])
+        assert storage.deletes == ["pkg/a.spk"]
+        assert cdn.purges == ["/pkg/a.spk"]
+        assert build.storage == "local"
+        assert store.commits == 1
+        assert cache.packages == 1 and cache.catalog == 1
+
+    def test_download_failure_returns_error_without_side_effects(self):
+        build = _build(1, "pkg/a.spk", storage="remote")
+        store = _FakeTaskStore(builds={1: build})
+        files = _FakeTaskFiles()
+        storage = _FakeStorage(download_result=False)
+        cdn = _FakeCdn()
+        cache = _FakeCache()
+
+        result = rehome_from_storage(
+            1,
+            "label",
+            store=store,
+            files=files,
+            storage=storage,
+            cdn=cdn,
+            cache=cache,
+        )
+
+        assert result == TaskOutcome(
+            "error",
+            1,
+            "label",
+            type="rehome",
+            error="Download from Object Storage failed",
+        )
+        assert store.commits == 0 and store.rollbacks == 0
+        assert storage.deletes == []
+        assert cdn.purges == []
+        assert cache.packages == 0 and cache.catalog == 0
+        assert build.storage == "remote"
+
+    def test_unexpected_error_rolls_back_and_propagates_for_retry(self):
+        build = _build(1, "pkg/a.spk", storage="remote")
+        store = _FakeTaskStore(builds={1: build})
+        files = _FakeTaskFiles()
+        storage = _FakeStorage(errors={"delete": RuntimeError("s3 down")})
+        cdn = _FakeCdn()
+        cache = _FakeCache()
+
+        with pytest.raises(RuntimeError, match="s3 down"):
+            rehome_from_storage(
+                1,
+                "label",
+                store=store,
+                files=files,
+                storage=storage,
+                cdn=cdn,
+                cache=cache,
+            )
+
+        assert store.rollbacks == 1
+        assert store.commits == 0
+        assert cache.packages == 0 and cache.catalog == 0

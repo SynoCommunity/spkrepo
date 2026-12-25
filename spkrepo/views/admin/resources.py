@@ -14,7 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from wtforms import PasswordField, ValidationError
 from wtforms.validators import Regexp
 
-from ...adapters.spk_io import SPK
+from ...composition import SPK
 from ...domain.shared_kernel import is_valid_arch_code
 from ...ext import db
 from ...models import Architecture, Firmware, Screenshot, Service, User

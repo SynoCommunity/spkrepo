@@ -9,7 +9,7 @@ supply database, persistence, filesystem and signing I/O.
 import logging
 import os
 from dataclasses import dataclass
-from typing import Callable, Protocol
+from typing import Callable
 
 from ..domain.shared_kernel import (
     build_filename,
@@ -19,6 +19,7 @@ from ..domain.shared_kernel import (
 from ..domain.upload import authorize_upload, detect_conflicts
 from ..domain.versions import assert_version_metadata_matches_db
 from ..exceptions import SPKSignError
+from .ports import UploadFiles, UploadStore
 
 logger = logging.getLogger(__name__)
 
@@ -71,74 +72,6 @@ class UploadResult:
             "firmware": self.firmware,
             "architectures": self.architectures,
         }
-
-
-class UploadStore(Protocol):
-    """Persistence and metadata-lookup gateway for the upload use case."""
-
-    def resolve_architectures(self, arch_string):
-        """Resolve SPK arch codes to architecture entities; ValueError if invalid."""
-        ...
-
-    def resolve_firmware(self, value, allow_none: bool = False):
-        """Resolve a firmware string; ValueError if invalid or unknown."""
-        ...
-
-    def find_package(self, name):
-        """Return an existing package by name, or None."""
-        ...
-
-    def new_package(self, name, actor):
-        """Create a transient Package entity authored by ``actor``."""
-        ...
-
-    def new_version(self, package, version_number):
-        """Create a transient Version entity under ``package``."""
-        ...
-
-    def apply_version_common_fields(self, version, spk) -> None:
-        """Assign shared version-level metadata from the SPK."""
-        ...
-
-    def attach_displaynames(self, version, spk) -> None:
-        """Resolve and attach localized displaynames; ValueError if unknown."""
-        ...
-
-    def attach_version_icons(self, version, spk) -> None:
-        """Attach placeholder Icon entities for the SPK's icon sizes."""
-        ...
-
-    def existing_build_snapshots(self, version) -> list[dict]:
-        """Return conflict-check snapshots for existing builds of ``version``."""
-        ...
-
-    def create_build(
-        self,
-        *,
-        version,
-        architectures,
-        firmware_min,
-        firmware_max,
-        publisher,
-        path,
-        spk,
-    ):
-        """Create a transient Build with flags, descriptions and manifest."""
-        ...
-
-    def commit(self, build) -> None:
-        """Persist the build aggregate; UploadConflictError on constraint clash."""
-        ...
-
-
-class UploadFiles(Protocol):
-    """Filesystem persistence boundary for uploaded SPKs and icons."""
-
-    def save_build(
-        self, build, spk, *, create_package: bool, create_version: bool
-    ) -> tuple[str, int]:
-        """Save dirs/icons/SPK, cleaning up on failure; return (md5, size)."""
-        ...
 
 
 def create_upload(

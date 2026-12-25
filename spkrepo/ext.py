@@ -11,8 +11,8 @@ from flask_security import Security
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFProtect
 
-from .mail import SpkrepoMailUtil
-from .net import get_client_ip
+from .adapters.mail import SpkrepoMailUtil
+from .adapters.net import get_client_ip
 
 babel = Babel()
 cache = Cache()

@@ -29,26 +29,35 @@ Layers
     :doc:`domain`.
 
 **Application** (``spkrepo.application``)
-    Use-case orchestration over the domain and the port contracts, still free
-    of infrastructure imports. See :doc:`application`.
+    Use-case orchestration over the domain and the port contracts
+    (``application.ports``), still free of infrastructure imports. See
+    :doc:`application`.
 
 **Adapters** (``spkrepo.adapters``)
-    All I/O: SPK tar handling, lookup/read repositories, use-case stores and
-    files, ORM writers, and seed data. Implements the ports declared in
-    ``spkrepo.domain.ports``. See :doc:`utils`.
+    All reusable I/O: SPK tar handling, lookup/read repositories, use-case
+    stores and files, object storage/CDN, mail/request adapters, ORM writers,
+    and seed data. Implements the ports declared in
+    ``spkrepo.application.ports``. See :doc:`utils`.
 
 **Composition** (``spkrepo.composition``)
-    Small composition-root helpers that wire concrete use-case I/O adapters
-    (stores, task/upload files, log source) to application use cases.
+    Single composition root that wires transports to concrete adapters:
+    use-case helpers, read projections, parser/storage/mail/request adapters,
+    and task collaborators.
 
 **Transports**
     Flask blueprints and Celery tasks in :doc:`operations` (``views/``,
     ``cli.py``). They resolve infrastructure state, call the application and
     domain layers, and map typed outcomes/errors to HTTP flashes, status codes,
-    or task result payloads. They may import the thin read repositories
-    (``package_repository``, ``catalog_repository``, ``admin_repository``) and
-    the SPK parser/validator (``spk_io``) directly; other use-case I/O adapters
-    are wired through :mod:`spkrepo.composition`.
+    or task result payloads. They import adapters through
+    :mod:`spkrepo.composition` (or direct pure domain/application APIs), never
+    concrete adapter modules.
+
+**Flask integration modules**
+    ``spkrepo.app``, ``spkrepo.ext``, ``spkrepo.models``, ``spkrepo.config``,
+    and ``spkrepo.filters`` remain at the package root because they are the
+    Flask application factory, extension singletons, SQLAlchemy schema, and
+    Jinja presentation layer; they are intentionally not reusable I/O
+    adapters.
 
 Where things live
 -----------------
@@ -72,7 +81,7 @@ Where things live
 +---------------------------+-----------------------------------------------------------------------------+
 | Client IP / storage rules | ``domain.access``, ``domain.storage_policy``                                |
 +---------------------------+-----------------------------------------------------------------------------+
-| Domain port contracts     | ``domain.ports``                                                            |
+| Use-case port contracts   | ``application.ports``                                                       |
 +---------------------------+-----------------------------------------------------------------------------+
 | Planners                  | ``application.activation``, ``application.signing``, ``application.charts`` |
 +---------------------------+-----------------------------------------------------------------------------+
@@ -93,6 +102,8 @@ Where things live
 +---------------------------+-----------------------------------------------------------------------------+
 | Ingest I/O adapters       | ``adapters.download_stats``, ``adapters.log_source``                        |
 +---------------------------+-----------------------------------------------------------------------------+
+| Storage / HTTP / mail     | ``adapters.storage``, ``adapters.net``, ``adapters.mail``                   |
++---------------------------+-----------------------------------------------------------------------------+
 | HTTP endpoints            | :doc:`api` (``views/api``, ``views/nas``)                                   |
 +---------------------------+-----------------------------------------------------------------------------+
 | Admin UI / actions        | :doc:`admin` (``views/admin/`` package)                                     |
@@ -102,13 +113,15 @@ Where things live
 
 Testing
 -------
-Tests mirror the layering and the testing pyramid:
+Tests mirror the layering and the testing pyramid under the top-level
+``tests/`` directory:
 
-- **Pure unit tests:** ``test_domain``, ``test_application``, and the
-  app-free helpers in ``test_filters`` (no Flask app, DB, or I/O).
-- **Architecture guards:** ``test_import_isolation`` enforces pure-layer
-  imports and the transport→adapter allowlist; ``test_celery_routing`` guards
-  task queue wiring.
-- **Integration tests:** the remaining suites exercise one cross-boundary
+- **Pure unit tests:** ``tests/domain/``, ``tests/application/``, and
+  ``tests/presentation/test_filters.py`` (no Flask app, DB, or I/O).
+- **Architecture guards:** ``tests/architecture/test_import_isolation.py``
+  enforces pure-layer imports and the transport→adapter boundary;
+  ``tests/architecture/test_celery_routing.py`` guards task queue wiring.
+- **Integration tests:** ``tests/integration/`` exercises one cross-boundary
   invariant each through Flask, SQLAlchemy, or an adapter.
-- **End-to-end tests:** ``test_e2e`` covers two happy-path workflows.
+- **End-to-end tests:** ``tests/e2e/test_e2e.py`` covers two happy-path
+  workflows.

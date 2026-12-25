@@ -1,12 +1,12 @@
 Infrastructure
 ==============
-Small adapter modules: request utilities, template helpers, mail, and the
-CLI command group.
+Small Flask integration modules: template helpers, extension configuration,
+and the CLI command group.
 
 Networking
 ----------
 
-.. automodule:: spkrepo.net
+.. automodule:: spkrepo.adapters.net
     :members:
 
 Template Filters
@@ -18,7 +18,7 @@ Template Filters
 Mail
 ----
 
-.. automodule:: spkrepo.mail
+.. automodule:: spkrepo.adapters.mail
     :members:
 
 CLI

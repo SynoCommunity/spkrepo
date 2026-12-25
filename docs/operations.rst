@@ -4,7 +4,7 @@ Storage & Tasks
 Object Storage
 --------------
 
-.. automodule:: spkrepo.storage
+.. automodule:: spkrepo.adapters.storage
     :members:
 
 Background Tasks
