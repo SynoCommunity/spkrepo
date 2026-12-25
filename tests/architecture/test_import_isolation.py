@@ -65,15 +65,22 @@ def _pure_modules():
     return modules
 
 
-def _transport_sources():
-    """Return ``(module_name, path)`` pairs for Flask views and CLI."""
+def _package_sources(package):
+    """Return ``(module_name, path)`` pairs for every module in *package*."""
     sources = []
-    for path in sorted((PACKAGE_ROOT / "views").rglob("*.py")):
+    for path in sorted((PACKAGE_ROOT / package).rglob("*.py")):
         rel = path.relative_to(PACKAGE_ROOT).with_suffix("")
         parts = rel.parts[:-1] if rel.parts[-1] == "__init__" else rel.parts
         sources.append((".".join(parts), path))
-    sources.append(("spkrepo.cli", PACKAGE_ROOT / "cli.py"))
     return sources
+
+
+def _transport_sources():
+    """Return ``(module_name, path)`` pairs for Flask views and CLI."""
+    return [
+        *_package_sources("views"),
+        ("spkrepo.cli", PACKAGE_ROOT / "cli.py"),
+    ]
 
 
 def _package_for(path):
@@ -121,5 +128,19 @@ def test_transports_do_not_import_adapters_directly():
     for module, path in _transport_sources():
         for imported in _imported_modules(path):
             if imported.startswith("spkrepo.adapters"):
+                violations.append(f"{module} -> {imported}")
+    assert violations == []
+
+
+def test_adapters_do_not_import_transports_or_composition():
+    """Adapters must stay beneath transports and the composition root."""
+    forbidden = ("spkrepo.app", "spkrepo.cli", "spkrepo.composition", "spkrepo.views")
+    violations = []
+    for module, path in _package_sources("adapters"):
+        for imported in _imported_modules(path):
+            if any(
+                imported == prefix or imported.startswith(prefix + ".")
+                for prefix in forbidden
+            ):
                 violations.append(f"{module} -> {imported}")
     assert violations == []

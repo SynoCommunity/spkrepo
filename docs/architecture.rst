@@ -10,13 +10,14 @@ domain, and the domain depends on nothing.
     transports      views/ (Flask), cli.py (click), celery tasks
                     |  (wire adapters via composition.py)
                     v
-    application     orchestration use-cases (plan + execute)
+    application     orchestration use-cases + port contracts
                     |
                     v
-    domain          pure business logic + port contracts
+    domain          pure business logic
                     ^
                     | implemented by
     adapters        DB / filesystem / S3 / tar / GPG / HTTP I/O
+                    (implement application.ports; depend on domain)
 
 Layers
 ------
