@@ -51,7 +51,7 @@ def populate_db():
     from spkrepo.models import Architecture, BuildManifest
 
     try:
-        from spkrepo.tests.common import BuildFactory, PackageFactory, VersionFactory
+        from tests.factories import BuildFactory, PackageFactory, VersionFactory
     except ImportError as exc:  # pragma: no cover - exercised without dev deps
         raise click.ClickException(
             "populate_db needs the development dependencies (run `uv sync`)"

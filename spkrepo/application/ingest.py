@@ -7,9 +7,9 @@ store; pure parsing, normalisation, counting and row shaping live in
 """
 
 import logging
-from typing import Protocol
 
 from ..domain.downloads import aggregate_parsed, build_upsert_rows, iter_downloads
+from .ports import DownloadStatStore, LogSource
 
 logger = logging.getLogger(__name__)
 
@@ -18,39 +18,9 @@ class LogSourceError(Exception):
     """Raised by a log source adapter when listing, reading, or deleting fails."""
 
 
-class LogSource(Protocol):
-    def list_keys(self) -> list[str]:
-        """Return log object keys to ingest."""
-        ...
-
-    def iter_lines(self, key: str):
-        """Yield raw bytes/str lines for one log object."""
-        ...
-
-    def delete(self, key: str) -> None:
-        """Delete a successfully processed log object."""
-        ...
-
-
-class DownloadStatStore(Protocol):
-    def find_build(self, url_path: str):
-        """Return ``(build_id, package_id)`` for a build path, or None."""
-        ...
-
-    def find_architecture_id(self, arch_code: str) -> int | None:
-        """Return the architecture id for a Synology arch code, or None."""
-        ...
-
-    def upsert(self, rows: list[dict]) -> None:
-        """Persist aggregated DownloadStat upsert rows and commit."""
-        ...
-
-    def refresh_counts(self) -> None:
-        """Refresh any read model derived from download counts."""
-        ...
-
-
-def ingest_download_logs(log_source, store, cache_invalidator) -> None:
+def ingest_download_logs(
+    log_source: LogSource, store: DownloadStatStore, cache_invalidator
+) -> None:
     """Ingest all available download logs into the download-stat store."""
     try:
         keys = log_source.list_keys()

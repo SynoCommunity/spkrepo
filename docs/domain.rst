@@ -66,9 +66,3 @@ Storage Policy
 
 .. automodule:: spkrepo.domain.storage_policy
     :members:
-
-Ports
------
-
-.. automodule:: spkrepo.domain.ports
-    :members:

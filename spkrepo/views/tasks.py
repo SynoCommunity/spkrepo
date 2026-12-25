@@ -7,10 +7,9 @@ use cases in :mod:`spkrepo.application.tasks`, and apply Celery retry policy.
 
 from flask import current_app
 
-from .. import storage
 from ..application import tasks as task_services
 from ..application.tasks import TaskOutcome
-from ..composition import task_adapters
+from ..composition import storage, task_adapters
 from ..ext import celery, db
 from .frontend import invalidate_packages_cache
 from .nas import clear_catalog_cache

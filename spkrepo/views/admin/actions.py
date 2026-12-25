@@ -10,8 +10,8 @@ from flask_security import current_user
 from markupsafe import Markup
 from sqlalchemy.exc import SQLAlchemyError
 
-from ...adapters.spk_io import SPK
 from ...application.signing import plan_sign, plan_unsign
+from ...composition import SPK
 from ...ext import db
 from ...models import Package, User
 from ..frontend import invalidate_packages_cache

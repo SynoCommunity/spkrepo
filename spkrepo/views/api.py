@@ -16,7 +16,6 @@ from flask_principal import Identity, identity_changed
 from flask_restful import Api, Resource, abort
 from flask_security import current_user
 
-from ..adapters.spk_io import SPK
 from ..application.upload import (
     UploadConflictError,
     UploadPermissionError,
@@ -24,7 +23,7 @@ from ..application.upload import (
     UploadStorageError,
     UploadValidationError,
 )
-from ..composition import run_upload
+from ..composition import SPK, run_upload
 from ..exceptions import SPKParseError
 from ..ext import db, limiter
 from ..models import user_datastore

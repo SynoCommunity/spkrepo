@@ -18,11 +18,9 @@ from flask import (
     url_for,
 )
 
-from ..adapters.catalog_repository import architecture_exists
-from ..adapters.catalog_repository import (
-    catalog_major_for_build as _catalog_major_for_build,
-)
-from ..adapters.catalog_repository import language_exists, load_catalog_builds
+from ..composition import architecture_exists
+from ..composition import catalog_major_for_build as _catalog_major_for_build
+from ..composition import language_exists, load_catalog_builds
 from ..domain.catalog import catalog_envelope, parse_catalog_query
 from ..ext import cache
 

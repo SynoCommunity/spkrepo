@@ -10,8 +10,8 @@ The imported adapter/task names (``SPK``, ``storage_service``,
 ``upload_to_storage``) are re-exported as historical composition/patch points.
 """
 
-from ... import storage as storage_service
-from ...adapters.spk_io import SPK
+from ...composition import SPK
+from ...composition import storage as storage_service
 from ..tasks import upload_to_storage
 from .actions import ActivationActionsMixin, MaintainerScopedMixin, SignResyncMixin
 from .dashboard import IndexView, TaskStatusView
