@@ -308,10 +308,14 @@ class PackageTestCase(BaseTestCase):
     def test_get_not_active_not_stable(self):
         self._assert_package_page(active=False, is_stable=False)
 
-    def test_detail_escapes_uploaded_changelog_and_version(self):
+    def test_detail_sanitizes_changelog_html_and_escapes_version(self):
         build = BuildFactory(
             active=True,
-            changelog="<script>c</script>",
+            changelog=(
+                "<b>bold</b><br/>"
+                "<script>alert('c')</script>"
+                '<a href="javascript:alert(1)" onclick="x">bad</a>'
+            ),
             version__upstream_version="<script>x</script>",
         )
         db.session.commit()
@@ -320,9 +324,11 @@ class PackageTestCase(BaseTestCase):
         )
         self.assert200(response)
         body = response.data.decode()
-        self.assertNotIn("<script>c</script>", body)
+        self.assertIn(
+            '<dd><b>bold</b><br><a rel="noopener noreferrer">bad</a></dd>',
+            body,
+        )
         self.assertNotIn("<script>x</script>", body)
-        self.assertIn("&lt;script&gt;c&lt;/script&gt;", body)
         self.assertIn("&lt;script&gt;x&lt;/script&gt;", body)
 
     def test_get_no_package(self):
